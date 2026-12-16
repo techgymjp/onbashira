@@ -13,9 +13,9 @@ const Ads = (() => {
       },
       // 御柱祭 3D の本番の広告ユニット（AdMob で作成したら入れる。空の種類は本番ビルドで出さない）
       production: {
-        interstitial: '',
+        interstitial: 'ca-app-pub-6411535997477460/4283999861',
         rewarded: '',
-        banner: '',
+        banner: 'ca-app-pub-6411535997477460/6162031627',
       },
     },
     ios: {
