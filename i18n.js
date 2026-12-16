@@ -107,6 +107,7 @@ export const JA = {
   retry_q: '広告を見ると、この幕を最初から乗り直せます',
   retry_btn: '広告を見て乗り直す（あと{n}回）', give_up: 'あきらめる',
   retries_tag: '（乗り直し {n} 回）',
+  loading_snd: '音を準備中…',
   privacy: 'プライバシーポリシー', ad_settings: '広告の設定',
 };
 

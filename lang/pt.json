@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Monte no pilar sagrado!",
   "doc_desc": "Um jogo de navegador em 3D em que você monta os troncos gigantes do festival Onbashira do santuário Suwa Taisha: Yamadashi, Kiotoshi, Kawagoshi e Tatemashira.",
   "loading": "Carregando…",
+  "loading_snd": "Preparando o som…",
   "mute_on": "Som ON", "mute_off": "Som OFF", "mute_label": "Ligar/desligar som",
   "gl_lost": "A renderização parou. Recarregar a página?",
   "game_name": "Onbashira 3D",

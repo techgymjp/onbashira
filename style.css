@@ -86,3 +86,4 @@ html:not(:lang(ja)) #card .sub{letter-spacing:.02em}
   #card table{font-size:13px}
   #card .rank{font-size:18px;margin:4px 0}
 }
+#card button:disabled{opacity:.6;cursor:wait}

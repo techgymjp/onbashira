@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Chevauchez le pilier sacré !",
   "doc_desc": "Un jeu par navigateur en 3D où vous chevauchez les troncs géants de la fête Onbashira du sanctuaire Suwa Taisha : Yamadashi, Kiotoshi, Kawagoshi et Tatemashira.",
   "loading": "Chargement…",
+  "loading_snd": "Préparation du son…",
   "mute_on": "Son ON", "mute_off": "Son OFF", "mute_label": "Activer/couper le son",
   "gl_lost": "Le rendu s'est arrêté. Recharger la page ?",
   "game_name": "Onbashira 3D",

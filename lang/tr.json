@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Kutsal Direğe Bin!",
   "doc_desc": "Suwa Taisha'nın Onbashira Festivali'ndeki dev kütüklere 3D olarak bindiğin bir tarayıcı oyunu: Yamadashi, Kiotoshi, Kawagoshi ve Tatemashira.",
   "loading": "Yükleniyor…",
+  "loading_snd": "Ses hazırlanıyor…",
   "mute_on": "Ses AÇIK", "mute_off": "Ses KAPALI", "mute_label": "Sesi aç/kapat",
   "gl_lost": "Görüntü durdu. Sayfa yeniden yüklensin mi?",
   "game_name": "Onbashira 3D",

@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Reite den heiligen Pfeiler!",
   "doc_desc": "Ein Browserspiel, in dem du in 3D auf den riesigen Stämmen des Onbashira-Festes am Suwa-Taisha-Schrein reitest: Yamadashi, Kiotoshi, Kawagoshi und Tatemashira.",
   "loading": "Wird geladen…",
+  "loading_snd": "Ton wird vorbereitet…",
   "mute_on": "Ton AN", "mute_off": "Ton AUS", "mute_label": "Ton an/aus",
   "gl_lost": "Die Darstellung wurde angehalten. Seite neu laden?",
   "game_name": "Onbashira 3D",

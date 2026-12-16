@@ -100,7 +100,7 @@ function resize() {
   VW = window.innerWidth; VH = window.innerHeight;
   renderer.setSize(VW, VH); if (!LOW) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); } GRADE.uniforms.aspect.value = VW / VH;
   camera.aspect = VW / VH; BASE_FOV = VW < VH ? 72 : 52; camera.fov = BASE_FOV; camera.updateProjectionMatrix();
-  HD = Math.min(window.devicePixelRatio || 1, 2);
+  HD = Math.min(window.devicePixelRatio || 1, LOW ? 1.5 : 2); // phones: the HUD canvas at 1.5x is still crisp and much cheaper to redraw
   hud.width = Math.round(VW * HD); hud.height = Math.round(VH * HD);
   hud.style.width = VW + 'px'; hud.style.height = VH + 'px';
 }
@@ -387,7 +387,7 @@ GRASS_MAT.onBeforeCompile = (sh) => {
     transformed.xz += vec2(gw * 0.22, gw * 0.1) * position.y * position.y * 4.0;`);
 };
 function grassField(scene, ground, x0, x1, z0, z1, n, ok = () => true) {
-  n = Math.round(n * (LOW ? 0.4 : 1));
+  n = Math.round(n * (LOW ? 0.25 : 1));
   const im = new THREE.InstancedMesh(GRASS_GEO, GRASS_MAT, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = V(0, 1, 0);
   let k = 0;
   for (let tries = 0; k < n && tries < n * 4; tries++) {
@@ -920,7 +920,7 @@ const Snd = {
     else this.noise(t + 0.03, 0.45, 1800, 0.07, 'bandpass', 0.7);
   },
   toggle() { this.on = !this.on; if (this.master) this.master.gain.value = this.on ? 0.7 : 0; return this.on; },
-  ok() { return this.ac && this.on && this.ac.state === 'running'; },
+  ok() { return this.baking || (this.ac && this.on && this.ac.state === 'running'); },
   noise(t, dur, freq, vol, type = 'bandpass', q = 1) {
     const s = this.ac.createBufferSource(); s.buffer = this.nbuf; s.loop = true;
     const f = this.ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -992,7 +992,7 @@ const Snd = {
     return (this.echo = inp);
   },
   voices(t0, dur, vol, n, F1, F2, { rise = 1.06, end = 0.92, lo = 95, hi = 200, spread = 0.09 } = {}) { // n men singing one vowel; F1/F2 = [start, end] formants
-    if (LOW) n = Math.max(4, Math.round(n * 0.5)); // phones: half the singers (the level is normalised by √n, so it sounds as full)
+    if (LOW && !this.baking) n = Math.max(4, Math.round(n * 0.5)); // live on phones: half the singers (the level is normalised by √n, so it sounds as full)
     const ac = this.ac, out = ac.createGain(); out.gain.value = vol; out.connect(this.master); out.connect(this.echoBus());
     const fm = (F, q, g) => { const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(F[0], t0); f.frequency.linearRampToValueAtTime(F[1] ?? F[0], t0 + dur * 0.8); const gg = ac.createGain(); gg.gain.value = g; f.connect(gg).connect(out); return f; };
     const a = fm(F1, 4, 1.0), b = fm(F2, 6, 0.55), body = fm([F1[0] * 0.45, (F1[1] ?? F1[0]) * 0.45], 1.2, 0.35);
@@ -1117,10 +1117,10 @@ const Music = {
     const ng = ac.createGain(); ng.gain.value = 0.45; n.connect(nf).connect(ng).connect(out); n.start();
     const f1 = ac.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 760; f1.Q.value = 4;
     const f2 = ac.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1180; f2.Q.value = 5;
-    const vg = ac.createGain(); vg.gain.value = 1.6; f1.connect(vg); f2.connect(vg); vg.connect(out);
+    const vg = ac.createGain(); vg.gain.value = 1.6; this.vgK = LOW ? 1.4 : 1; f1.connect(vg); f2.connect(vg); vg.connect(out);
     this.vg = vg;
     const voices = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < (LOW ? 8 : 16); i++) { // phones: 8 voices (each a little louder)
       const base = 115 + Math.random() * 190, o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = base;
       const lfo = ac.createOscillator(); lfo.frequency.value = 3 + Math.random() * 4; const lg = ac.createGain(); lg.gain.value = base * 0.03;
       lfo.connect(lg).connect(o.frequency);
@@ -1131,12 +1131,12 @@ const Music = {
   },
   set(name) { const m = MOODS[name]; if (!m) return; this.moodName = name; this.mood = m; },
   swell(amt) { this.boost = Math.max(this.boost, amt); this.lastCrowd = 0; }, // a momentary 「ワーッ」
-  duck(sec = 3) { if (!this.bus) return; const t = Snd.ac.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0.25, t, 0.15); this.bus.gain.setTargetAtTime(0.5, t + sec, 0.6); },
+  duck(sec = 3) { if (!this.bus || Snd.baking) return; const t = Snd.ac.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0.25, t, 0.15); this.bus.gain.setTargetAtTime(0.5, t + sec, 0.6); },
   pump() {
     const ac = Snd.ac; if (!ac || ac.state !== 'running') return;
     const t = ac.currentTime, m = this.mood;
     // taiko: a pattern of gaps, never a tune
-    while (m.drum > 0 && this.drumT < t + 0.15) {
+    while (m.drum > 0 && this.drumT < t + 0.6) { // schedule 0.6 s ahead: a slow frame on a phone must not leave a hole in the drumming
       const pat = DRUM_PAT[m.drum], gap = pat[this.beat % pat.length] / m.tempo;
       const accent = this.beat % pat.length === 0;
       this.odaiko(Math.max(this.drumT, t), accent ? 0.9 : 0.55);
@@ -1155,7 +1155,7 @@ const Music = {
       const L = clamp(Math.max(m.crowd, this.boost, m.crowd * 0.5 + this.danger * 0.95), 0, 1), o = clamp(this.danger * 1.3, 0, 1);
       c.out.gain.setTargetAtTime(0.03 + Math.pow(L, 1.3) * 0.55, t, 0.35);
       c.nf.frequency.setTargetAtTime(700 + L * 700, t, 0.4);
-      this.vg.gain.setTargetAtTime(1.6 + o * 0.8, t, 0.3); c.f1.frequency.setTargetAtTime(lerp(760, 450, o), t, 0.3); c.f2.frequency.setTargetAtTime(lerp(1180, 800, o), t, 0.3);
+      this.vg.gain.setTargetAtTime((1.6 + o * 0.8) * this.vgK, t, 0.3); c.f1.frequency.setTargetAtTime(lerp(760, 450, o), t, 0.3); c.f2.frequency.setTargetAtTime(lerp(1180, 800, o), t, 0.3);
       for (const v of c.voices) {
         if (Math.random() < 0.25 + L * 0.4) { const on = Math.random() < 0.3 + L * 0.65; v.g.gain.setTargetAtTime(on ? 0.05 + Math.random() * 0.1 : 0.004, t, 0.15 + Math.random() * 0.3); }
         v.o.frequency.setTargetAtTime(v.base * (1 + L * 0.35 + o * 0.15) * (0.94 + Math.random() * 0.12), t, 0.3);
@@ -1216,6 +1216,49 @@ const Music = {
   },
   blast(dur = 2.4, v = 1.3, delay = 0) { if (this.bus && Snd.ok()) this.horagai(Snd.ac.currentTime + 0.05 + delay, dur, v, false, Snd.master); },
 };
+
+// ---- pre-rendered crowd voices: the many-oscillator shouts are rendered once, offline, while the title is up,
+// then played back as plain buffers. Nothing heavy is built during play, so a busy phone no longer drops audio.
+const BAKE = [ // name, variants, seconds (with the echo tail), how to render it
+  ['shout', 3, 0.9, () => Snd.shout(1)], ['warcry', 3, 2.4, () => Snd.warcry(0, 1)], ['gasp', 3, 1.9, () => Snd.gasp(1)],
+  ['sigh', 2, 3.6, () => Snd.sigh(1, 0)], ['kachidoki', 1, 3.8, () => Snd.kachidoki(0, 1)], ['ooh', 3, 1.7, () => Snd.ooh(1)],
+  ['scream', 2, 1.4, () => Snd.scream()], ['kiyari', 1, 5.6, () => Snd.kiyari()], ['rappa', 1, 1.7, () => Snd.rappa()],
+];
+const Baked = { buf: {}, ready: false, done: 0, total: BAKE.reduce((a, b) => a + b[1], 0), waiters: [] };
+const LIVE = {}; for (const [name] of BAKE) LIVE[name] = Snd[name];
+function playBaked(name, vol = 1, delay = 0) {
+  if (!Snd.ok()) return; const list = Baked.buf[name], ac = Snd.ac;
+  const s = ac.createBufferSource(); s.buffer = list[Math.floor(Math.random() * list.length)];
+  const g = ac.createGain(); g.gain.value = vol; s.connect(g).connect(Snd.master); s.start(ac.currentTime + delay);
+}
+async function bakeSounds() {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (OAC) {
+    try {
+      const SR = 32000;
+      for (const [name, variants, dur, fn] of BAKE) {
+        Baked.buf[name] = [];
+        for (let v = 0; v < variants; v++) {
+          const oc = new OAC(1, Math.ceil(SR * dur), SR);
+          const save = { ac: Snd.ac, master: Snd.master, echo: Snd.echo, nbuf: Snd.nbuf };
+          const nb = oc.createBuffer(1, SR, SR), d = nb.getChannelData(0); for (let i = 0; i < SR; i++) d[i] = Math.random() * 2 - 1;
+          Snd.ac = oc; Snd.master = oc.createGain(); Snd.master.connect(oc.destination); Snd.echo = null; Snd.nbuf = nb; Snd.baking = true;
+          try { fn(); } finally { Object.assign(Snd, save); Snd.baking = false; }
+          Baked.buf[name].push(await oc.startRendering());
+          Baked.done++; Baked.onProgress && Baked.onProgress();
+        }
+        Snd[name] = name === 'kiyari' ? function () { if (!Snd.ok()) return; Music.duck(4.5); playBaked('kiyari', 1, 0.05); }
+          : name === 'sigh' ? function (vol = 1, delay = 0.15) { if (!Snd.ok()) return; if (vol >= 1) Music.duck(3.5); playBaked('sigh', vol, delay); }
+          : name === 'warcry' || name === 'kachidoki' ? function (delay = 0, vol = 1) { playBaked(name, vol, delay); }
+          : function (vol = 1) { playBaked(name, vol); };
+      }
+    } catch (e) { console.warn('sound bake failed; using live synthesis', e); for (const k in LIVE) Snd[k] = LIVE[k]; }
+  }
+  Baked.ready = true; Baked.done = Baked.total; Baked.onProgress && Baked.onProgress();
+  for (const w of Baked.waiters) w(); Baked.waiters.length = 0;
+}
+const soundsReady = () => (Baked.ready ? Promise.resolve() : new Promise((r) => Baked.waiters.push(r)));
+bakeSounds();
 
 // ================================================================ input
 const input = { down: { A: false, L: false, R: false }, hit: { A: false, L: false, R: false }, mode: 'A' };
@@ -1303,9 +1346,10 @@ function topBar(title, right) { // returns the y the score line ended up on (it 
   panel(10, 10, tw + 28, 44); txt(title, 24, 32, ts, '#ffe9b8', 'left', FONT_M, 0);
   if (!right) return 32;
   const rs = Math.min(20, VW / 22); hc.font = `bold ${rs}px ${FONT_G}`; const rw = hc.measureText(right).width;
-  const fits = 10 + tw + 28 + 16 + rw <= VW - 86;
+  const mx = VW - Math.max(86, muteBtn.offsetWidth + 26); // left edge of the sound button (its label is longer in some languages)
+  const fits = 10 + tw + 28 + 16 + rw <= mx;
   const y = fits ? 32 : 116;
-  txt(right, fits ? VW - 86 : VW - 16, y, rs, '#ffd34d', 'right');
+  txt(right, fits ? mx : VW - 16, y, rs, '#ffd34d', 'right');
   return y;
 }
 function btn(x, y, w, h, label, on, hl, size = 34) {
@@ -2103,6 +2147,12 @@ async function shareResult(total, rank, btn) {
   catch (_) { postToX(total, rank); }
 }
 class TitleStage extends Yamadashi { init() { this.build(); this.phase = 'intro'; this.t = 0; } hud() { } }
+// the start button waits until the crowd voices are rendered, showing how far along that is
+function soundLabel() { return `${t('loading_snd')} ${Math.round(100 * Baked.done / Baked.total)}%`; }
+Baked.onProgress = () => {
+  const b = game.screen === 'title' && card.querySelector('button[data-act=go]'); if (!b) return;
+  if (Baked.ready) { b.disabled = false; b.textContent = t('start'); } else b.textContent = soundLabel();
+};
 function showTitle() {
   if (!(cur instanceof TitleStage)) setStage(new TitleStage());
   Music.set('title'); game.paused = false;
@@ -2117,7 +2167,7 @@ function showTitle() {
         <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>${t('shimo')}</b><span class="acts">${t('acts', { n: 3 })}</span></button>
       </div>
       ${best ? `<p class="note">${t('best', { n: best })}</p>` : ''}
-      <div class="row foot"><button data-act="go">${t('start')}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
+      <div class="row foot"><button data-act="go"${Baked.ready ? '' : ' disabled'}>${Baked.ready ? t('start') : soundLabel()}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
       <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div>`,
     { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }),
@@ -2184,8 +2234,19 @@ function gradeHud(danger, fatigue, time) {
   ring(0.22, 0.85, '128,8,5', danger * (0.55 + 0.25 * Math.sin(time * 11)));
   ring(0.12, 0.75, '0,0,0', fatigue * 0.9);
 }
+// phones: dynamic resolution. If frames run slow, render the 3D view at a lower resolution (down to 60%); raise it again when there is room
+const DYN = { pr: 1, acc: 0, n: 0, t: 0 };
+function dynRes(raw) {
+  if (!LOW || raw > 0.25) return; // ignore pauses and tab switches
+  DYN.acc += raw; DYN.n++; DYN.t += raw; if (DYN.t < 1.5) return;
+  const avg = DYN.acc / DYN.n; DYN.acc = DYN.n = DYN.t = 0;
+  const cap = Math.min(window.devicePixelRatio || 1, 1);
+  const next = avg > 1 / 40 ? Math.max(0.6, DYN.pr - 0.1) : avg < 1 / 55 ? Math.min(cap, DYN.pr + 0.05) : DYN.pr;
+  if (Math.abs(next - DYN.pr) > 0.01) { DYN.pr = next; renderer.setPixelRatio(next); renderer.setSize(VW, VH); }
+}
 function step(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = (now - last) / 1000; if (cur && cur.phase === 'play' && !game.paused) dynRes(raw);
+  const dt = Math.min(0.05, raw); last = now;
   SKY_MAT.uniforms.time.value = now / 1000;
   if (cur) {
     if (!game.paused) cur.update(dt);
@@ -2209,5 +2270,5 @@ document.getElementById('loading').remove();
 let deep = false;
 if (qs.get('stage')) { deep = true; game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); } // @web-only (development: start from an act)
 if (!deep) showTitle();
-window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input, showFinal, renderer }; // @web-only (automated tests and screenshots; stripped from the app build)
+window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input, showFinal, renderer, step, pops, popText, Baked }; // @web-only (automated tests and screenshots; stripped from the app build)
 requestAnimationFrame(frame);

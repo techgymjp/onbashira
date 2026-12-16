@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Cưỡi cột thiêng!",
   "doc_desc": "Trò chơi trên trình duyệt cho bạn cưỡi những khúc gỗ khổng lồ của lễ hội Onbashira ở Suwa Taisha trong không gian 3D: Yamadashi, Kiotoshi, Kawagoshi và Tatemashira.",
   "loading": "Đang tải…",
+  "loading_snd": "Đang chuẩn bị âm thanh…",
   "mute_on": "Âm thanh BẬT", "mute_off": "Âm thanh TẮT", "mute_label": "Bật/tắt âm thanh",
   "gl_lost": "Đồ họa đã ngừng hiển thị. Tải lại trang?",
   "game_name": "Onbashira 3D",

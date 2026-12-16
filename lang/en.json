@@ -2,6 +2,7 @@
  "doc_title": "Onbashira 3D — Ride the Sacred Pillar!",
  "doc_desc": "A browser game where you ride the giant logs of Suwa Taisha's Onbashira Festival in 3D: Yamadashi, Kiotoshi, Kawagoshi and Tatemashira.",
  "loading": "Loading…",
+ "loading_snd": "Preparing sound…",
  "mute_on": "Sound ON",
  "mute_off": "Sound OFF",
  "mute_label": "Sound on/off",

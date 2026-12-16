@@ -2,6 +2,7 @@
   "doc_title": "Onbashira 3D — Cavalca il pilastro sacro!",
   "doc_desc": "Un gioco per browser in 3D in cui cavalchi i tronchi giganti della festa Onbashira del santuario Suwa Taisha: Yamadashi, Kiotoshi, Kawagoshi e Tatemashira.",
   "loading": "Caricamento…",
+  "loading_snd": "Preparazione audio…",
   "mute_on": "Audio ON", "mute_off": "Audio OFF", "mute_label": "Attiva/disattiva audio",
   "gl_lost": "Il rendering si è interrotto. Ricaricare la pagina?",
   "game_name": "Onbashira 3D",
