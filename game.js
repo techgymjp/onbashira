@@ -1,5 +1,14 @@
 // 御柱祭 3D — 御柱に乗る「乗り手」となって、振り落とされずに祭りを乗り切る
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+const QS = new URLSearchParams(location.search);
+// quality tier: phones / small screens skip ambient occlusion and use fewer grass blades
+const LOW = QS.get('q') === 'low' || (QS.get('q') !== 'high' && (matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600));
 
 // ================================================================ utils
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -33,12 +42,48 @@ app.appendChild(renderer.domElement);
 const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 6000);
+// ---- post-processing: MSAA HDR target -> ground-contact ambient occlusion -> soft bloom -> tone map -> grade
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const renderPass = new RenderPass(null, camera); composer.addPass(renderPass);
+let gtao = null;
+if (!LOW) {
+  gtao = new GTAOPass(null, camera, 1, 1);
+  gtao.blendIntensity = 1.0;
+  gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.6, thickness: 1.2, scale: 1.1, samples: 12 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 10 });
+  const orig = gtao.render.bind(gtao); // keep the sky dome out of the depth/normal pass
+  gtao.render = (...a) => { const sky = gtao.scene && gtao.scene.userData.sky; if (sky) sky.visible = false; orig(...a); if (sky) sky.visible = true; };
+  composer.addPass(gtao);
+}
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.55, 0.9); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const GRADE = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, danger: { value: 0 }, fatigue: { value: 0 }, time: { value: 0 }, aspect: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float danger, fatigue, time, aspect; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(c * vec3(0.95, 0.99, 1.05), c * vec3(1.04, 1.0, 0.95), smoothstep(0.15, 0.8, l)); // cool shadows, warm highlights
+      c = clamp((c - 0.5) * 1.07 + 0.5, 0.0, 1.0);
+      vec2 d = vUv - 0.5; d.x *= aspect; float r = length(d);
+      c *= 1.0 - 0.32 * smoothstep(0.4, 1.0, r);
+      // losing balance: colour drains and a red pulse closes in from the edges
+      float g = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(c, vec3(g), danger * 0.6);
+      c = mix(c, vec3(0.5, 0.03, 0.02), smoothstep(0.22, 0.85, r) * danger * (0.55 + 0.25 * sin(time * 11.0)));
+      // exhausted grip: tunnel vision
+      c *= 1.0 - fatigue * smoothstep(0.12, 0.75, r) * 0.9;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+composer.addPass(GRADE);
 const hud = document.getElementById('hud');
 const hc = hud.getContext('2d');
 let VW = 1, VH = 1, HD = 1;
 function resize() {
   VW = window.innerWidth; VH = window.innerHeight;
-  renderer.setSize(VW, VH);
+  renderer.setSize(VW, VH); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); GRADE.uniforms.aspect.value = VW / VH;
   camera.aspect = VW / VH; camera.fov = VW < VH ? 72 : 52; camera.updateProjectionMatrix();
   HD = Math.min(window.devicePixelRatio || 1, 2);
   hud.width = Math.round(VW * HD); hud.height = Math.round(VH * HD);
@@ -198,24 +243,67 @@ function bannerTex(text, bg = '#f4ecd8', fg = '#7a1414') {
 
 // ================================================================ world helpers
 function mergeGeos(list) {
-  const pos = [], nor = [], col = [];
+  const pos = [], nor = [], col = [], uvs = [];
   for (const g0 of list) {
     const g = g0.index ? g0.toNonIndexed() : g0;
     pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
-    const n = g.attributes.position.count, ca = g.attributes.color;
+    const n = g.attributes.position.count, ca = g.attributes.color, ua = g.attributes.uv;
+    for (let i = 0; i < n; i++) if (ua) uvs.push(ua.getX(i), ua.getY(i)); else uvs.push(0, 0);
     for (let i = 0; i < n; i++) if (ca) col.push(ca.getX(i), ca.getY(i), ca.getZ(i)); else col.push(1, 1, 1);
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   return out;
+}
+// alpha-tested foliage cards: drooping needle sprays for firs, leaf clusters for broadleaf / sakura
+function foliageTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const normalMap = new THREE.CanvasTexture(normalFrom(c, 2.5));
+  for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAX_ANISO; }
+  return { map, normalMap };
+}
+const FOL = {
+  needle: foliageTex(256, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h * 0.5); gr.addColorStop(0, '#6f6f6f'); gr.addColorStop(1, '#8a8a8a');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h * 0.42);
+    for (let i = 0; i < 520; i++) { // sprays hang down; sparse toward the rim so the edge is ragged
+      const x = Math.random() * w, y = Math.pow(Math.random(), 1.4) * h * 0.78, len = rand(26, 70), v = rand(70, 235) | 0;
+      g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = rand(1.2, 2.4);
+      const bx = rand(-6, 6);
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + bx * 0.5, y + len * 0.6, x + bx, y + len); g.stroke();
+      g.lineWidth = 1;
+      for (let k = 4; k < len; k += 3) { const t = k / len, px = x + bx * t * t, py = y + k, nl = (1 - t) * 6 + 2.5; g.beginPath(); g.moveTo(px, py); g.lineTo(px - nl, py + nl * 0.9); g.moveTo(px, py); g.lineTo(px + nl, py + nl * 0.9); g.stroke(); }
+      for (const ox of [-w, w]) if (x + ox > -12 && x + ox < w + 12) { /* wrap seam */ g.beginPath(); g.moveTo(x + ox, y); g.lineTo(x + ox + bx, y + len); g.stroke(); }
+    }
+  }),
+  leaf: foliageTex(256, 256, (g, w, h) => {
+    for (let i = 0; i < 1500; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = rand(4, 9), v = rand(90, 245) | 0, a = rand(0, 6.28);
+      for (const ox of [0, -w, w]) for (const oy of [0, -h, h]) {
+        const X = x + ox, Y = y + oy; if (X < -12 || X > w + 12 || Y < -12 || Y > h + 12) continue;
+        g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(X, Y, r, r * 0.5, a, 0, 7); g.fill();
+        g.strokeStyle = `rgba(0,0,0,.35)`; g.lineWidth = 0.8; g.beginPath(); g.moveTo(X - Math.cos(a) * r, Y - Math.sin(a) * r); g.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); g.stroke();
+      }
+    }
+  }),
+};
+function puff(r, detail = 2) { // foliage blob with soft, rounded normals and leaf-card UVs
+  const s = new THREE.IcosahedronGeometry(r, detail), pa = s.attributes.position, uv = s.attributes.uv;
+  for (let k = 0; k < pa.count; k++) { const f = 1 + (vnoise(pa.getX(k) * 2 + 9, pa.getZ(k) * 2 + pa.getY(k)) - 0.5) * 0.35; pa.setXYZ(k, pa.getX(k) * f, pa.getY(k) * f, pa.getZ(k) * f); }
+  for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 3, uv.getY(k) * 2);
+  const nor = s.attributes.normal; for (let k = 0; k < pa.count; k++) { const n = V(pa.getX(k), pa.getY(k) * 0.8 + r * 0.25, pa.getZ(k)).normalize(); nor.setXYZ(k, n.x, n.y, n.z); }
+  return s;
 }
 const TREE = (() => {
   const fir = [], layers = 11;
   for (let i = 0; i < layers; i++) { // 樅・杉: drooping, jagged whorls
     const t = i / (layers - 1), r = lerp(2.5, 0.35, Math.pow(t, 0.9)), h = lerp(2.4, 1.3, t), y = lerp(2.6, 11.2, t);
-    const c = new THREE.ConeGeometry(r, h, 11, 2, true); c.translate(0, y, 0);
+    const c = new THREE.ConeGeometry(r, h, 18, 2, true); c.translate(0, y, 0);
+    const uv = c.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * Math.max(2, Math.round(r * 2.4)));
     const pa = c.attributes.position;
     for (let k = 0; k < pa.count; k++) {
       const x = pa.getX(k), z = pa.getZ(k), yy = pa.getY(k), a = Math.atan2(z, x), rr = Math.hypot(x, z);
@@ -230,19 +318,57 @@ const TREE = (() => {
   const trunk = new THREE.CylinderGeometry(0.16, 0.34, 11, 7).translate(0, 5.5, 0);
   const leaf = [];
   for (let i = 0; i < 9; i++) { // 広葉樹 (spring foliage)
-    const s = new THREE.IcosahedronGeometry(rand(1.3, 2.2), 1), a = (i / 9) * 6.28;
+    const s = puff(rand(1.3, 2.2)), a = (i / 9) * 6.28;
     s.translate(Math.cos(a) * rand(0.6, 1.8), rand(4.2, 7.2), Math.sin(a) * rand(0.6, 1.8));
-    const pa = s.attributes.position; for (let k = 0; k < pa.count; k++) { const f = 1 + rand(-0.12, 0.12); pa.setXYZ(k, pa.getX(k) * f, pa.getY(k), pa.getZ(k) * f); }
-    s.computeVertexNormals(); leaf.push(s);
+    leaf.push(s);
   }
   const ltrunk = new THREE.CylinderGeometry(0.12, 0.25, 5, 6).translate(0, 2.5, 0);
   return { fir: mergeGeos(fir), trunk, leaf: mergeGeos(leaf), ltrunk };
 })();
 const TREE_MAT = {
-  fir: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }),
-  leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }),
-  trunk: new THREE.MeshStandardMaterial({ color: 0x5a4434, roughness: 1 }),
+  fir: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, map: FOL.needle.map, normalMap: FOL.needle.normalMap, alphaTest: 0.5, alphaToCoverage: true }),
+  leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, map: FOL.leaf.map, normalMap: FOL.leaf.normalMap, alphaTest: 0.5, alphaToCoverage: true }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x8a7464, roughness: 1, map: TEX.bark.map, normalMap: TEX.bark.normalMap }),
 };
+// ---- wind-blown grass clumps (instanced; sway computed in the vertex shader)
+const GRASS_U = { value: 0 };
+const GRASS_GEO = (() => {
+  const pos = [], col = [], nor = [];
+  for (let b = 0; b < 7; b++) {
+    const a = rand(0, 6.28), ox = rand(-0.22, 0.22), oz = rand(-0.22, 0.22), h = rand(0.28, 0.6), w = rand(0.025, 0.045), lean = rand(0.05, 0.22);
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const P = (t, side) => [ox + px * w * side * (1 - t) + dx * lean * t * t, h * t, oz + pz * w * side * (1 - t) + dz * lean * t * t];
+    const v = [P(0, -1), P(0, 1), P(0.55, -1), P(0.55, 1), P(1, 0)];
+    for (const tri of [[0, 1, 2], [2, 1, 3], [2, 3, 4]]) for (const i of tri) { pos.push(...v[i]); const t = v[i][1] / h, c = lerp(0.32, 1.05, t); col.push(c, c, c * 0.9); nor.push(0, 1, 0); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+})();
+const GRASS_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.95 });
+GRASS_MAT.onBeforeCompile = (sh) => {
+  sh.uniforms.gTime = GRASS_U;
+  sh.vertexShader = 'uniform float gTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    #ifdef USE_INSTANCING
+      vec3 ip = vec3(instanceMatrix[3]);
+    #else
+      vec3 ip = vec3(0.0);
+    #endif
+    float gw = sin(gTime * 1.7 + ip.x * 0.31 + ip.z * 0.23) * 0.6 + sin(gTime * 3.3 + ip.x * 1.3 - ip.z * 0.7) * 0.25;
+    transformed.xz += vec2(gw * 0.22, gw * 0.1) * position.y * position.y * 4.0;`);
+};
+function grassField(scene, ground, x0, x1, z0, z1, n, ok = () => true) {
+  n = Math.round(n * (LOW ? 0.4 : 1));
+  const im = new THREE.InstancedMesh(GRASS_GEO, GRASS_MAT, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = V(0, 1, 0);
+  let k = 0;
+  for (let tries = 0; k < n && tries < n * 4; tries++) {
+    const x = rand(x0, x1), z = rand(z0, z1); if (!ok(x, z)) continue;
+    const s = rand(0.7, 1.35); q.setFromAxisAngle(up, rand(0, 6.28));
+    m.compose(V(x, ground(x, z) - 0.03, z), q, V(s, s * rand(0.8, 1.3), s)); im.setMatrixAt(k, m);
+    im.setColorAt(k, c.setHSL(0.2 + Math.random() * 0.07, 0.45 + Math.random() * 0.2, 0.26 + Math.random() * 0.12)); k++;
+  }
+  im.count = k; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); return im;
+}
 function forest(scene, fir, broad = []) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V(), p = V(), c = new THREE.Color(), e = new THREE.Euler();
   const put = (geo, mat, list, colorFn) => {
@@ -300,7 +426,7 @@ function baseScene({ near = 220, far = 2600 } = {}) {
   const s = new THREE.Scene();
   s.fog = new THREE.Fog(FOG_COLOR, near, far);
   s.environment = ENV; s.environmentIntensity = 0.9;
-  s.add(makeSkyMesh());
+  s.userData.sky = makeSkyMesh(); s.add(s.userData.sky);
   s.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4030, 0.35));
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -411,15 +537,19 @@ function pose(p) {
     case 'sit': { hipY = 0.12; hLx = hRx = -1.25; hLz = 0.8; hRz = -0.8; kL = kR = 1.25; sLx = sRx = -0.55; sLz = 0.45; sRz = -0.45; eL = eR = -0.55; lean = 0.22; break; }
     case 'sitwave': { hipY = 0.12; hLx = hRx = -1.25; hLz = 0.8; hRz = -0.8; kL = kR = 1.25; sLx = -0.55; sLz = 0.45; eL = -0.55; sRx = -2.75; sRz = -0.2 + Math.sin(ph * 2.2) * 0.5; eR = -0.3; lean = 0.02; break; }
     case 'hold': { hipY = 0.12; hLx = hRx = -1.05; hLz = 0.65; hRz = -0.65; kL = kR = 1.45; sLx = sRx = -1.35; sLz = 0.32; sRz = -0.32; eL = eR = -1.05; lean = 0.55; break; }
+    case 'teeter': { // losing balance: legs clamp the log, arms windmill
+      hipY = 0.12; hLx = -1.25 + Math.sin(ph * 0.9) * 0.25; hRx = -1.25 - Math.sin(ph * 0.9) * 0.25; hLz = 0.85; hRz = -0.85; kL = kR = 1.2;
+      sLz = 1.35 + Math.sin(ph) * 0.45; sRz = -1.35 + Math.sin(ph + 1.7) * 0.45; sLx = -0.4 + Math.sin(ph * 1.3) * 0.9; sRx = -0.4 + Math.sin(ph * 1.3 + 2.1) * 0.9; eL = eR = -0.25; lean = -0.12; break;
+    }
     case 'swim': { lean = 1.35; sLx = -2.2 + Math.sin(ph) * 1.0; sRx = -2.2 - Math.sin(ph) * 1.0; eL = eR = -0.3; hLx = Math.sin(ph * 2) * 0.3; hRx = -hLx; break; }
     case 'fall': { sLx = -2.4; sRx = -2.0; sLz = 1.1; sRz = -1.1; eL = eR = -0.4; hLx = -0.8; kL = 1.0; hRx = 0.4; kR = 0.3; hLz = 0.3; hRz = -0.3; break; }
     default: break;
   }
   R.hip.position.y = hipY;
-  R.spine.rotation.x = lean + (p.lean || 0);
+  R.spine.rotation.x = lean + (p.lean || 0); R.spine.rotation.z = p.bend || 0;
   R.L.sh.rotation.set(sLx, 0, sLz); R.R.sh.rotation.set(sRx, 0, sRz); R.L.el.rotation.x = eL; R.R.el.rotation.x = eR;
   R.LL.th.rotation.set(hLx, 0, hLz); R.LR.th.rotation.set(hRx, 0, hRz); R.LL.kn.rotation.x = kL; R.LR.kn.rotation.x = kR;
-  R.head.rotation.x = p.pose === 'hold' ? -0.35 : p.pose === 'pull' ? -0.2 : 0;
+  R.head.rotation.x = p.pose === 'hold' ? -0.35 : p.pose === 'pull' ? -0.2 : 0; R.head.rotation.z = -(p.bend || 0) * 0.8;
 }
 function makeGohei() { // 御幣
   const g = new THREE.Group();
@@ -546,11 +676,11 @@ function crowdAlong(ppl, list) {
   });
   for (let i = list.length; i < ppl.n; i++) ppl.ps[i].hidden = true;
 }
-const SAKURA_MAT = new THREE.MeshStandardMaterial({ color: 0xf6d2dc, roughness: 0.8, flatShading: true });
+const SAKURA_MAT = new THREE.MeshStandardMaterial({ color: 0xf8d6e0, roughness: 0.8, side: THREE.DoubleSide, map: FOL.leaf.map, normalMap: FOL.leaf.normalMap, alphaTest: 0.5, alphaToCoverage: true });
 function sakuraTree(scene, x, y, z, s = 1) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s);
-  const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 3.2, 7), TREE_MAT.trunk); tr.position.y = 1.6; tr.castShadow = true; g.add(tr);
-  for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(1.0, 1.6), 1), SAKURA_MAT); const a = i / 7 * 6.28; b.position.set(Math.cos(a) * rand(0.6, 1.5), rand(3.2, 4.6), Math.sin(a) * rand(0.6, 1.5)); b.castShadow = true; g.add(b); }
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 3.2, 10), TREE_MAT.trunk); tr.position.y = 1.6; tr.castShadow = true; g.add(tr);
+  for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(puff(rand(1.0, 1.6)), SAKURA_MAT); const a = i / 7 * 6.28; b.position.set(Math.cos(a) * rand(0.6, 1.5), rand(3.2, 4.6), Math.sin(a) * rand(0.6, 1.5)); b.castShadow = true; g.add(b); }
   scene.add(g);
 }
 
@@ -844,7 +974,7 @@ window.addEventListener('blur', () => { keyDown.A = keyDown.L = keyDown.R = fals
 const touch = document.getElementById('touch');
 function zoneAt(x) { if (input.mode === 'LRA') return x < VW * 0.3 ? 'L' : x > VW * 0.7 ? 'R' : 'A'; if (input.mode === 'LR') return x < VW / 2 ? 'L' : 'R'; return 'A'; }
 touch.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); Snd.unlock();
+  e.preventDefault(); Snd.unlock(); if (e.pointerType !== 'mouse') input.touch = true;
   const z = zoneAt(e.clientX); ptrs.set(e.pointerId, z); input.hit[z] = true; refreshDown();
   try { touch.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
 });
@@ -941,7 +1071,7 @@ class Rider {
 // ================================================================ stages
 const game = { shrine: 'kami', results: [], order: [], idx: 0 };
 const LYRICS = ['奥山の 大木 お願いだぁ〜', '氏子の皆様 お願いだぁ〜', '曳き出す御柱 お願いだぁ〜', '天下の大祭 お願いだぁ〜', '山の神様 お願いだぁ〜'];
-const CTL_COMMON = ['<kbd>←</kbd><kbd>→</kbd> / 画面の左右：揺れと逆に体重をかけて体勢を保つ', '<kbd>スペース</kbd> 長押し / 画面中央を長押し：しがみつく（大揺れを耐える。力を消耗）', 'しがみついていない間は御幣を振って「見栄」を切る → 得点'];
+const CTL_COMMON = ['<kbd>←</kbd><kbd>→</kbd> / 画面の左右：体が傾いたら逆へ体重をかける（視界の傾き・腕のばたつき・画面の赤みが危険の合図）', '<kbd>スペース</kbd> 長押し / 画面中央を長押し：しがみつく。仲間が「来るぞ！」と叫んで柱に抱きついたら大揺れの合図（力を使い果たすと視界が狭まる）', 'しがみついていない間は御幣を振って「見栄」を切る → 得点'];
 
 class Stage {
   constructor() { this.phase = 'intro'; this.t = 0; this.pt = 0; this.scene = null; this.fallData = []; this.done = false; }
@@ -969,8 +1099,8 @@ class Stage {
   update(dt) { this.t += dt; if (this.phase === 'play') this.pt += dt; this.tick(dt); }
   dispose() {
     if (!this.scene) return;
-    const keepGeo = new Set([...Object.values(GEO_P), TREE.fir, TREE.trunk, TREE.leaf, TREE.ltrunk]);
-    const keepMat = new Set([SKY_MAT, ...Object.values(MAT_P), ...Object.values(TREE_MAT), ROPE_MAT, WIRE_MAT, POST_MAT, LINE_MAT, SAKURA_MAT]);
+    const keepGeo = new Set([...Object.values(GEO_P), TREE.fir, TREE.trunk, TREE.leaf, TREE.ltrunk, GRASS_GEO]);
+    const keepMat = new Set([SKY_MAT, GRASS_MAT, ...Object.values(MAT_P), ...Object.values(TREE_MAT), ROPE_MAT, WIRE_MAT, POST_MAT, LINE_MAT, SAKURA_MAT]);
     this.scene.traverse((o) => {
       if (o.geometry && !keepGeo.has(o.geometry)) o.geometry.dispose();
       if (o.material) for (const m of [].concat(o.material)) {
@@ -1005,8 +1135,19 @@ class Stage {
     if (play) input.mode = 'LRA';
     if (!R.fallen) { R.update(dt, this.pt, active, env); if (R.fallen) this.playerFall(); }
     const p = this.rp.ps[this.ri];
-    if (!R.fallen) { p.pose = R.grip ? 'hold' : active || this.done ? 'sitwave' : 'sit'; p.roll = (p.roll0 || 0) + R.b * 0.75; p.ph += dt * 4; }
-    for (const i of this.npc) { const q = this.rp.ps[i]; q.ph += dt * 3; q.roll = Math.sin(this.t * 2 + i) * 0.04 + R.b * 0.15; }
+    if (!R.fallen) {
+      const tee = active && !R.grip && Math.abs(R.b) > 0.5, tired = R.grip ? Math.pow(1 - R.stam, 2) : 0;
+      p.pose = R.grip ? 'hold' : tee ? 'teeter' : active || this.done ? 'sitwave' : 'sit';
+      this.leanV = damp(this.leanV || 0, R.b, 14, dt);
+      p.roll = (p.roll0 || 0) + this.leanV * 1.05 + (Math.random() - 0.5) * tired * 0.12; // trembling arms when the grip is giving out
+      p.bend = this.leanV * 0.5;
+      p.ph += dt * (tee ? 6 + Math.abs(R.b) * 8 : 4);
+    }
+    const warn = active && !R.fallen && R.upcoming(this.pt); // co-riders grab the log when they see a jolt coming
+    for (const i of this.npc) {
+      const q = this.rp.ps[i]; if (q.pose0 === undefined) q.pose0 = q.pose;
+      q.pose = warn ? 'hold' : q.pose0; q.ph += dt * 3; q.roll = Math.sin(this.t * 2 + i) * 0.04 + R.b * 0.15;
+    }
     if (R.fallen && play) { this.fallT += dt; if (this.fallT > 2.8) this.finish(); }
     this.fallTick(dt);
   }
@@ -1043,18 +1184,27 @@ class Stage {
     }
     this.fallenP.update();
   }
+  visual() {
+    const R = this.R; if (!R || this.phase !== 'play' || R.fallen) return { danger: 0, fatigue: 0 };
+    return { danger: smooth(0.5, 0.95, Math.abs(R.b)), fatigue: R.grip ? Math.pow(1 - R.stam, 1.6) * 0.95 : Math.max(0, 0.35 - R.stam) };
+  }
+  camRoll(dt) { // the camera rides with the player: the horizon tilts as they lean
+    const R = this.R, tgt = R && !R.fallen && this.phase !== 'intro' ? -R.b * 0.3 : 0;
+    this.rollV = damp(this.rollV || 0, tgt, 7, dt); camera.rotateZ(this.rollV);
+  }
   playerWorld() { const p = this.rp.ps[this.ri]; return this.rg.localToWorld(V(p.x, p.y + 1.1, p.z)); }
-  riderCam(dt, { back = 5, up = 2.2, ahead = 10, lookDown = 0.6, k = 5, minY = null, flat = 0.5, side = null } = {}) {
+  riderCam(dt, { back = 4.3, up = 1.5, ahead = 8, lookDown = 1.5, k = 5, minY = null, flat = 0.5, side = null } = {}) {
     if (this.R.fallen && this.fallBody) { const fp = this.fallBody.p; this.cam(V(fp.x + 6, fp.y + 4, fp.z - 7), V(fp.x, fp.y + 0.5, fp.z), 3, dt); return; }
     const pw = this.playerWorld(), o = this.rg.localToWorld(V());
     const fwd = this.rg.localToWorld(V(0, 0, 1)).sub(o); fwd.y *= flat; fwd.normalize();
     const pos = pw.clone().addScaledVector(fwd, -back); pos.y += up;
     const px = this.rp.ps[this.ri].x, rt = this.rg.localToWorld(V(1, 0, 0)).sub(o); rt.y = 0; rt.normalize();
-    pos.addScaledVector(rt, side ?? (px > 0.2 ? 1.4 : px < -0.2 ? -1.4 : 0.9));
+    pos.addScaledVector(rt, side ?? (px > 0.2 ? 0.9 : px < -0.2 ? -0.9 : 0.7));
     if (minY) pos.y = Math.max(pos.y, minY(pos));
     const look = pw.clone().addScaledVector(fwd, ahead); look.y -= lookDown;
-    const sh = this.R.shake; pos.x += rand(-sh, sh); pos.y += rand(-sh, sh); pos.z += rand(-sh, sh);
-    this.cam(pos, look, k, dt);
+    const j = this.R.upcoming(this.pt), sh = this.R.shake + (j && this.phase === 'play' ? 0.03 * (1 - clamp((j.t - this.pt) / 1.25, 0, 1)) : 0); // the log starts to tremble before a jolt
+    pos.x += rand(-sh, sh); pos.y += rand(-sh, sh); pos.z += rand(-sh, sh);
+    this.cam(pos, look, k, dt); this.camRoll(dt);
   }
   riderHud(title, prog, label) {
     const R = this.R;
@@ -1063,30 +1213,38 @@ class Stage {
     panel(x - 10, 62, w + 20, 34); bar(x, 72, w, 14, prog, '#e8b64c'); txt(label, x + w / 2, 79, 13, '#fff', 'center', FONT_G, 3);
     if (this.phase !== 'play' || R.fallen) return;
     const j = R.upcoming(this.pt);
-    if (j) {
-      const f = clamp((j.t - this.pt) / 1.25, 0, 1), cx = VW / 2, cy = Math.min(205, VH * 0.3), r0 = 34;
-      hc.beginPath(); hc.arc(cx, cy, r0, 0, 7); hc.fillStyle = R.grip ? 'rgba(60,160,80,.85)' : 'rgba(170,25,20,.85)'; hc.fill();
-      hc.lineWidth = 4; hc.strokeStyle = '#ffe6b0'; hc.stroke();
-      txt('！', cx, cy, 36, '#fff', 'center', FONT_M, 0);
-      hc.beginPath(); hc.arc(cx, cy, r0 + 90 * f, 0, 7); hc.lineWidth = 5; hc.strokeStyle = `rgba(255,230,160,${0.3 + 0.7 * (1 - f)})`; hc.stroke();
-      txt(j.label, cx, cy - r0 - 22, 22, '#ffe9b8', 'center', FONT_M);
-      txt(R.grip ? 'しがみついている' : 'しがみつけ！（スペース長押し）', cx, cy + r0 + 22, 18, R.grip ? '#a6f0a0' : '#fff');
+    if (j) this.shout(j, clamp((j.t - this.pt) / 1.25, 0, 1));
+    if (input.touch) {
+      const bw = Math.min(110, VW * 0.24), bh = 58, yb = VH - bh - 18;
+      hc.globalAlpha = 0.55;
+      btn(14, yb, bw, bh, '←', input.down.L, false);
+      btn(VW - 14 - bw, yb, bw, bh, '→', input.down.R, false);
+      const gw = Math.min(180, VW * 0.34); btn((VW - gw) / 2, yb, gw, bh, 'しがみつく', R.grip, false, Math.min(20, VW / 20));
+      hc.globalAlpha = 1;
+    } else if (this.pt < 7) {
+      hc.globalAlpha = clamp(7 - this.pt, 0, 1) * 0.9;
+      txt('←  →  体重をかけて立て直す　　スペース長押し  しがみつく', VW / 2, VH - 26, Math.min(16, VW / 40), '#fff', 'center', FONT_G, 3);
+      hc.globalAlpha = 1;
     }
-    const by = VH - 190;
-    panel(x - 14, by - 30, w + 28, 84);
-    txt('体勢', x, by - 14, 14, '#ffe9b8', 'left', FONT_G, 0);
-    rrect(x, by, w, 18, 9); hc.fillStyle = 'rgba(255,255,255,.14)'; hc.fill();
-    hc.fillStyle = 'rgba(220,60,40,.6)'; hc.fillRect(x, by, w * 0.14, 18); hc.fillRect(x + w * 0.86, by, w * 0.14, 18);
-    hc.fillStyle = 'rgba(120,220,120,.35)'; hc.fillRect(x + w * 0.225, by, w * 0.55, 18);
-    const mx = x + w / 2 + R.b * w / 2;
-    hc.beginPath(); hc.arc(mx, by + 9, 13, 0, 7); hc.fillStyle = Math.abs(R.b) > 0.72 ? '#ff6a50' : '#ffd34d'; hc.fill(); hc.strokeStyle = '#000'; hc.lineWidth = 2; hc.stroke();
-    txt('しがみつく力', x, by + 36, 13, '#fff', 'left', FONT_G, 0);
-    bar(x + 92, by + 30, w - 92, 12, R.stam, R.grip ? '#ffb347' : R.stam < 0.25 ? '#ff6a50' : '#8ad0ff');
-    const bw = Math.min(120, VW * 0.26), bh = 64, yb = VH - bh - 22;
-    btn(14, yb, bw, bh, '←', input.down.L, R.b > 0.3);
-    btn(VW - 14 - bw, yb, bw, bh, '→', input.down.R, R.b < -0.3);
-    const gw = Math.min(200, VW * 0.36);
-    btn((VW - gw) / 2, yb, gw, bh, 'しがみつく', R.grip, !!j && !R.grip, Math.min(22, VW / 18));
+  }
+  shout(j, f) { // speech bubble from the nearest co-rider (or the crowd) before a jolt
+    let at = null, best = 1e9;
+    const pp = this.rp.ps[this.ri];
+    for (const i of this.npc) { const q = this.rp.ps[i]; if (q.hidden) continue; const d = Math.hypot(q.x - pp.x, q.y - pp.y, q.z - pp.z); if (d < best) { best = d; at = q; } }
+    let x = VW / 2, y = Math.min(150, VH * 0.22);
+    if (at) {
+      const w = this.rg.localToWorld(V(at.x, at.y + 1.55, at.z)).project(camera);
+      if (w.z < 1 && Math.abs(w.x) < 0.9 && Math.abs(w.y) < 0.9) { x = (w.x * 0.5 + 0.5) * VW; y = (-w.y * 0.5 + 0.5) * VH; }
+    }
+    const text = `来るぞ！${j.label}だ！`, size = Math.min(20, VW / 26), pop = 1 + Math.max(0, 0.15 - (1 - f)) * 2;
+    hc.font = `bold ${size}px ${FONT_M}`; const tw = hc.measureText(text).width, bw = tw + 26, bh = size + 18;
+    const bx = clamp(x - bw / 2, 8, VW - bw - 8), by = clamp(y - bh - 22, 70, VH - bh - 90);
+    hc.save(); hc.translate(bx + bw / 2, by + bh / 2); hc.scale(pop, pop); hc.translate(-(bx + bw / 2), -(by + bh / 2));
+    hc.fillStyle = 'rgba(255,252,240,.95)'; rrect(bx, by, bw, bh, bh / 2); hc.fill();
+    hc.beginPath(); hc.moveTo(clamp(x, bx + 14, bx + bw - 14) - 8, by + bh - 1); hc.lineTo(clamp(x, bx + 6, bx + bw - 6), by + bh + 16); hc.lineTo(clamp(x, bx + 14, bx + bw - 14) + 8, by + bh - 1); hc.fill();
+    hc.strokeStyle = '#6a1010'; hc.lineWidth = 2; rrect(bx, by, bw, bh, bh / 2); hc.stroke();
+    txt(text, bx + bw / 2, by + bh / 2 + 1, size, '#7a1212', 'center', FONT_M, 0);
+    hc.restore();
   }
   result() {
     const R = this.R, ok = !R.fallen, prog = ok ? 1 : this.progAtFall;
@@ -1125,6 +1283,7 @@ class Yamadashi extends Stage {
     };
     terrainMesh(S, -520, 520, -420, 620, 150, 150, ground, stdMat(TEX.grass, 160, 160));
     stripMesh(S, 9.5, -80, 300, 190, ground, stdMat(TEX.dirt, 2.5, 80));
+    grassField(S, ground, -32, 32, -40, 200, 15000, (x) => Math.abs(x) > 5.3);
     farRidge(S, 0, 100);
     const fir = [], broad = [];
     for (let i = 0; i < 2600; i++) { const s = i % 2 ? 1 : -1, x = s * (13 + Math.pow(Math.random(), 1.3) * 480), z = rand(-400, 600); (Math.random() < 0.82 ? fir : broad).push([x, ground(x, z), z, rand(1.2, 2.3)]); }
@@ -1189,7 +1348,7 @@ class Yamadashi extends Stage {
     if (this.vel > 0.6) for (let i = 0; i < 2; i++) this.fx.spawn(rand(-0.6, 0.6), 0.25, this.dist - 8, rand(-1, 1), rand(0.4, 1.2), rand(-1, 0), 1.6, '#c2ab8a', -0.25, 1);
     this.fx.update(dt);
     if (this.phase === 'intro') { const a = this.t * 0.25; this.cam(V(Math.sin(a) * 4.5, 7 + Math.sin(a * 0.7) * 1.5, this.dist - 17), V(0, 1.6, this.dist + 4), 2, dt); }
-    else this.riderCam(dt, { back: 5.5, up: 2.6, ahead: 14 });
+    else this.riderCam(dt);
     aimSun(this.scene, V(0, 0, this.dist + 6));
   }
   hud() { this.riderHud('第一幕　山出し', this.progress(), `${Math.floor(this.dist)} / ${this.goal} m　木落し坂まで`); this.lyricHud(); }
@@ -1215,6 +1374,7 @@ class Kiotoshi extends Stage {
     const S = this.scene = baseScene({});
     terrainMesh(S, -500, 500, -420, 560, 160, 420, ground, stdMat(TEX.grass, 160, 160));
     stripMesh(S, 13, -30, zEnd + 60, 360, ground, stdMat(TEX.dirt, 3, 50));
+    grassField(S, ground, -34, 34, -30, zEnd + 50, 13000, (x) => Math.abs(x) > 7.2);
     farRidge(S, 0, 100);
     const fir = [], broad = [];
     for (let i = 0; i < 2600; i++) { const s = i % 2 ? 1 : -1, x = s * (32 + Math.pow(Math.random(), 1.3) * 460), z = rand(-400, 540); (Math.random() < 0.8 ? fir : broad).push([x, ground(x, z), z, rand(1.2, 2.4)]); }
@@ -1306,7 +1466,7 @@ class Kiotoshi extends Stage {
     }
     this.fx.update(dt);
     if (this.phase === 'intro') { const an = this.t * 0.12; this.cam(V(Math.cos(an) * 26, this.H + 10, -6 + Math.sin(an) * 26), V(0, this.H - 3, 6), 2, dt); }
-    else this.riderCam(dt, { back: 6, up: 2.6, ahead: 14, flat: 0.6, minY: (p) => this.groundF(p.x, p.z) + 1.6 });
+    else this.riderCam(dt, { flat: 0.6, minY: (p) => this.groundF(p.x, p.z) + 1.4 });
     aimSun(this.scene, this.logG.position);
   }
   hud() { this.riderHud('第二幕　木落し', this.progress(), this.sub === 'slide' ? `${Math.floor(clamp(this.s, 0, this.L))} / ${this.L} m` : '坂の上'); this.lyricHud(); }
@@ -1328,6 +1488,7 @@ class Kawagoshi extends Stage {
     this.wy = -0.45;
     terrainMesh(S, -520, 520, -420, 460, 160, 300, ground, stdMat(TEX.grass, 160, 140));
     stripMesh(S, 1040, -2.5, 31.5, 70, (x, z) => ground(x, z) - 0.03, stdMat(TEX.gravel, 200, 8));
+    grassField(S, ground, -60, 60, -30, 60, 13000, (x, z) => z < -3 || z > 32.5);
     const wn = rep(TEX.waterN, 60, 4); this.wn = wn.normalMap;
     const water = new THREE.Mesh(new THREE.PlaneGeometry(1040, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3d6f78, roughness: 0.08, metalness: 0.1, normalMap: wn.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), transparent: true, opacity: 0.86 }));
     water.position.set(0, this.wy, 14); S.add(water);
@@ -1409,7 +1570,7 @@ class Kawagoshi extends Stage {
       this.ropes[k].set([fr.clone().add(V(sx * 0.2, 0.2, 0)), mid, end, V(px + sx * 1.5, 1, pz + 30)]);
     }
     if (this.phase === 'intro') { const an = this.t * 0.12; this.cam(V(Math.cos(an) * 26, 16, 12 + Math.sin(an) * 26), V(0, 0, 10), 2, dt); }
-    else this.riderCam(dt, { back: 5.5, up: 2.6, ahead: 12 });
+    else this.riderCam(dt);
     aimSun(this.scene, this.logG.position);
   }
   hud() { this.riderHud('第三幕　川越し', this.progress(), '宮川を渡る'); }
@@ -1431,6 +1592,7 @@ class Tatemashira extends Stage {
     terrainMesh(S, -520, 520, -520, 520, 170, 170, ground, stdMat(TEX.grass, 170, 170));
     const yard = new THREE.Mesh(new THREE.PlaneGeometry(84, 74).rotateX(-Math.PI / 2), stdMat(TEX.gravel, 22, 20, { roughness: 1 }));
     yard.position.set(-14, 0.03, 4); yard.receiveShadow = true; S.add(yard);
+    grassField(S, ground, -80, 52, -60, 68, 12000, (x, z) => Math.abs(x + 14) > 42.5 || Math.abs(z - 4) > 37.5);
     farRidge(S, 0, 0);
     this.L = 16;
     const woodM = new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.75 }), roofM = new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.95 }), stoneM = stdMat(TEX.gravel, 3, 1, { color: 0xb0aaa0 });
@@ -1536,7 +1698,7 @@ class Tatemashira extends Stage {
     else {
       const pw = this.playerWorld(), sh = R.shake;
       const pos = pw.clone().add(V(5.2 + f * 1.5, 1.6 - f * 0.4, -4.5 + f * 1.5)); pos.x += rand(-sh, sh); pos.y += rand(-sh, sh);
-      this.cam(pos, pw.clone().add(V(-1, -1.2 - f * 2.5, 2)), 4, dt);
+      this.cam(pos, pw.clone().add(V(-1, -1.2 - f * 2.5, 2)), 4, dt); this.camRoll(dt);
     }
     aimSun(this.scene, V(-6, 0, 2));
   }
@@ -1594,7 +1756,12 @@ function frame(now) {
   SKY_MAT.uniforms.time.value = now / 1000;
   if (cur) {
     cur.update(dt);
-    renderer.render(cur.scene, camera);
+    GRASS_U.value = now / 1000; GRADE.uniforms.time.value = now / 1000;
+    const vis = cur.visual ? cur.visual() : { danger: 0, fatigue: 0 };
+    GRADE.uniforms.danger.value = damp(GRADE.uniforms.danger.value, vis.danger, 6, dt);
+    GRADE.uniforms.fatigue.value = damp(GRADE.uniforms.fatigue.value, vis.fatigue, 4, dt);
+    renderPass.scene = cur.scene; if (gtao) gtao.scene = cur.scene;
+    composer.render(dt);
     hc.setTransform(HD, 0, 0, HD, 0, 0); hc.clearRect(0, 0, VW, VH);
     if (cur.phase === 'play' || cur.phase === 'result') cur.hud(dt);
     drawPops(dt);
@@ -1602,7 +1769,7 @@ function frame(now) {
   input.hit.A = input.hit.L = input.hit.R = false;
   requestAnimationFrame(frame);
 }
-const qs = new URLSearchParams(location.search);
+const qs = QS;
 if (qs.get('shrine') === 'shimo') game.shrine = 'shimo';
 document.getElementById('loading').remove();
 if (qs.get('stage')) { game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); }
