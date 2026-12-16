@@ -678,7 +678,7 @@ const Snd = {
 };
 
 
-// ================================================================ BGM: 祭囃子 (taiko, chappa, shinobue) + ambience
+// ================================================================ BGM: 祭囃子 (taiko, shinobue, horagai) + ambience
 // 16th-note step sequencer scheduled ahead on the audio clock. Melody in the yo scale (D E G A B).
 const MELODY = (() => {
   const m = {};
@@ -738,15 +738,18 @@ const Music = {
     if (lv < 0) return;
     // 大太鼓
     if (b === 0 || b === 8 || (lv >= 3 && (b === 6 || b === 11))) this.odaiko(t, b === 0 ? 1 : 0.72);
-    if (lv === 0) return;
+    if (lv === 0) { if (s === 0) this.horagai(t, 3.2, 0.55); return; }
     // 締太鼓 (with a roll at the end of every 4 bars)
     if (b % 4 === 2 || (lv >= 2 && b % 8 === 7)) this.shime(t, 0.55);
     if (lv >= 3 && b % 2 === 1) this.shime(t, 0.25);
     if (s % 64 >= 58 && s % 64 < 63) this.shime(t, 0.35 + (s % 64 - 58) * 0.1);
-    // チャッパ
-    if (b % 4 === 0 || (lv >= 2 && b % 4 === 2 && s % 32 >= 16)) this.chappa(t, b % 8 === 0 ? 1 : 0.6);
+    // 太鼓の縁打ち (カッ)
+    if (b % 4 === 0 || (lv >= 2 && b % 4 === 2 && s % 32 >= 16)) this.kara(t, b % 8 === 0 ? 1 : 0.6);
+    // 法螺貝: closes every 8-bar phrase (the flute rests there)
+    if (s === 112) this.horagai(t, 16 * spb, lv >= 3 ? 1 : 0.8);
+    if (lv >= 3 && s === 48) this.horagai(t, 8 * spb, 0.6, true);
     // 篠笛
-    if (lv >= 2) { const n = MELODY[s]; if (n) this.fue(t, n[0] + (lv >= 3 && s >= 64 ? 0 : 0), n[1] * spb); }
+    if (lv >= 2 && s < 112) { const n = MELODY[s]; if (n) this.fue(t, n[0], n[1] * spb); }
   },
   odaiko(t, v) {
     const ac = Snd.ac, o = ac.createOscillator(), g = ac.createGain();
@@ -766,12 +769,44 @@ const Music = {
     const ng = ac.createGain(); ng.gain.setValueAtTime(0.22 * v, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     n.connect(f).connect(ng).connect(this.bus); n.start(t, Math.random()); n.stop(t + 0.07);
   },
-  chappa(t, v) { // small hand cymbals: inharmonic square partials through a highpass
-    const ac = Snd.ac, f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 3200;
-    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 * v, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    f.connect(g).connect(this.bus);
-    for (const hz of [1730, 2590, 3810, 5270]) { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = hz * (0.99 + Math.random() * 0.02); o.connect(f); o.start(t); o.stop(t + 0.24); }
+  kara(t, v) { // wooden click on the drum's rim
+    const ac = Snd.ac, o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(1100, t + 0.03);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14 * v, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g).connect(this.bus); o.start(t); o.stop(t + 0.06);
+    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 5;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(0.12 * v, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    n.connect(f).connect(ng).connect(this.bus); n.start(t, Math.random()); n.stop(t + 0.04);
   },
+  horagai(t, dur, v = 1, short = false) { // 法螺貝: brassy conch call, fundamental -> overblown octave -> falling tail
+    const ac = Snd.ac, f0 = 174.6, d = Math.max(1.2, dur);
+    const freq = (o, mul) => {
+      const p = o.frequency;
+      p.setValueAtTime(f0 * mul * 0.9, t); p.exponentialRampToValueAtTime(f0 * mul, t + 0.25);
+      if (!short) {
+        p.setValueAtTime(f0 * mul, t + d * 0.45); p.exponentialRampToValueAtTime(f0 * mul * 2, t + d * 0.5);
+        p.setValueAtTime(f0 * mul * 2, t + d * 0.75); p.exponentialRampToValueAtTime(f0 * mul * 1.5, t + d * 0.82);
+      }
+      p.setValueAtTime(f0 * mul * (short ? 1 : 1.5), t + d * 0.9); p.exponentialRampToValueAtTime(f0 * mul * 0.8, t + d + 0.25);
+    };
+    const o1 = ac.createOscillator(); o1.type = 'sawtooth'; freq(o1, 1);
+    const o2 = ac.createOscillator(); o2.type = 'square'; freq(o2, 1.003);
+    const lfo = ac.createOscillator(); lfo.frequency.value = 4.3; const lg = ac.createGain(); lg.gain.value = 2.2;
+    lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+    const mix = ac.createGain(); mix.gain.value = 1; const m2 = ac.createGain(); m2.gain.value = 0.45;
+    o1.connect(mix); o2.connect(m2).connect(mix);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2;
+    lp.frequency.setValueAtTime(500, t); lp.frequency.linearRampToValueAtTime(1500, t + 0.35); lp.frequency.setValueAtTime(1500, t + d * 0.85); lp.frequency.linearRampToValueAtTime(400, t + d + 0.25);
+    const fm = ac.createBiquadFilter(); fm.type = 'peaking'; fm.frequency.value = 700; fm.Q.value = 1.2; fm.gain.value = 8;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * v, t + 0.3); g.gain.setValueAtTime(0.13 * v, t + d * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
+    mix.connect(lp).connect(fm).connect(g).connect(this.bus);
+    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; n.loop = true; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.8;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.025 * v, t + 0.15); ng.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+    n.connect(nf).connect(ng).connect(this.bus);
+    for (const x of [o1, o2, lfo, n]) { x.start(t); x.stop(t + d + 0.35); }
+  },
+  blast(dur = 2.4, v = 1) { if (this.bus && Snd.ac.state === 'running') this.horagai(Snd.ac.currentTime + 0.05, dur, v); },
   fue(t, midi, dur) { // 篠笛: breathy sine with scoop and delayed vibrato
     const ac = Snd.ac, hz = 440 * Math.pow(2, (midi - 69) / 12), d = Math.max(0.12, dur * 0.95);
     const o = ac.createOscillator(); o.type = 'sine';
@@ -1240,7 +1275,7 @@ class Kiotoshi extends Stage {
       this.heaveT -= dt;
       if (play && this.heaveT <= 0 && this.heaves < 8) { this.heaveT = 0.95; this.heaves++; this.sT += 0.86; Snd.shout(0.9); Snd.creak(); this.cheer = 0.35; for (let i = 0; i < 8; i++) this.fx.spawn(rand(-1, 1), this.H + 0.2, this.s + 8, rand(-1, 1), rand(0.5, 1.5), rand(0, 2), 1.2, '#b09474', 3, 1); }
       this.s = damp(this.s, this.sT, 7, dt);
-      if (this.s >= -0.02) { this.s = 0; this.sub = 'slide'; this.v = 1.5; Snd.cheer(1.5); Snd.rumble(0.5); popText('木落し！', '#ffd34d', 56); Music.set('slide'); this.slideStart = this.pt; this.scheduleSlide(); }
+      if (this.s >= -0.02) { this.s = 0; this.sub = 'slide'; this.v = 1.5; Snd.cheer(1.5); Snd.rumble(0.5); popText('木落し！', '#ffd34d', 56); Music.set('slide'); Music.blast(2.2); this.slideStart = this.pt; this.scheduleSlide(); }
     } else if (this.sub === 'slide') {
       const onSlope = this.s < this.L;
       if (onSlope) this.v = Math.min(this.v + (this.a > 30 * DEG ? 3.0 : 2.4) * dt, 17); else this.v = Math.max(0, this.v - 7 * dt);
@@ -1473,7 +1508,7 @@ class Tatemashira extends Stage {
         if (this.winding && Math.random() < dt * 5) Snd.creak();
         this.th = Math.min(90, this.th + this.rate * dt);
         if (this.winding) this.sway += dt * 0.4 * (0.5 + this.th / 90);
-        if (this.th >= 90) { this.rate = 0; this.sway += 1.5; Snd.cheer(2); Snd.rappa(); Snd.kiyari(); popText('建御柱、成る！ 御幣を振れ！', '#ffd34d', 46); Music.set('finale'); }
+        if (this.th >= 90) { this.rate = 0; this.sway += 1.5; Snd.cheer(2); Snd.rappa(); Snd.kiyari(); popText('建御柱、成る！ 御幣を振れ！', '#ffd34d', 46); Music.set('finale'); Music.blast(3); }
       } else { finale = true; this.doneT += dt; if (this.doneT > 6) { this.done = true; this.finish(); } }
     }
     this.sway *= Math.exp(-(this.th >= 90 ? 0.6 : 0.3) * dt);
