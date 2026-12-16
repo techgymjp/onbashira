@@ -107,7 +107,7 @@ You are one of those riders. Stay on the log through the whole festival, and don
 ■ No gauges: feel the balance
 ・Read the danger from the rider's lean, the creaking log and the crowd's gasps
 ・Shift your weight to recover, and grip hard when the jolt comes
-・Hold on at the right moment for "Splendid!" and combo bonuses
+・Hold on at the right moment for "Superb!" and combo bonuses
 ・Each act shakes harder than the last
 
 ■ Festival sound
@@ -120,3 +120,30 @@ You are one of those riders. Stay on the log through the whole festival, and don
 
 Yoisa! Can you ride out the festival?
 ```
+
+---
+
+## ほかの言語（英語版から翻訳）
+
+英語版を各言語に訳した掲載文は `listings/` にあります。Play Console の「翻訳を管理」で言語を追加し、それぞれ貼り付けてください。ゲーム内の言葉（幕の名前、「見事！」の訳など）に合わせてあります。
+
+| 言語 | ファイル | Play Console の言語コード |
+| --- | --- | --- |
+| スペイン語 | [listings/es.md](listings/es.md) | es-419 / es-ES |
+| ポルトガル語 | [listings/pt.md](listings/pt.md) | pt-BR / pt-PT |
+| ドイツ語 | [listings/de.md](listings/de.md) | de-DE |
+| フランス語 | [listings/fr.md](listings/fr.md) | fr-FR |
+| イタリア語 | [listings/it.md](listings/it.md) | it-IT |
+| 韓国語 | [listings/ko.md](listings/ko.md) | ko-KR |
+| 中国語（繁体字） | [listings/zh-TW.md](listings/zh-TW.md) | zh-TW |
+| インドネシア語 | [listings/id.md](listings/id.md) | id |
+| ロシア語 | [listings/ru.md](listings/ru.md) | ru-RU |
+| ベトナム語 | [listings/vi.md](listings/vi.md) | vi |
+| トルコ語 | [listings/tr.md](listings/tr.md) | tr-TR |
+| タイ語 | [listings/th.md](listings/th.md) | th |
+| アラビア語 | [listings/ar.md](listings/ar.md) | ar |
+| ヒンディー語 | [listings/hi.md](listings/hi.md) | hi-IN |
+| ベンガル語 | [listings/bn.md](listings/bn.md) | bn-BD |
+| ウルドゥー語 | [listings/ur.md](listings/ur.md) | ur |
+| スワヒリ語 | [listings/sw.md](listings/sw.md) | sw |
+| タミル語 | [listings/ta.md](listings/ta.md) | ta-IN |
