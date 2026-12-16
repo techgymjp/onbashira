@@ -8,7 +8,7 @@ Play Console の「ストアの掲載情報」に貼り付けて使います。�
 | --- | --- | --- |
 | ストアのアプリ名（日本語） | 御柱祭3D木落し：諏訪大社祭りバランスゲーム | 検索されやすい語を並べる（22 字、上限 30 字） |
 | ホーム画面の名前（日本語） | 御柱祭3D | ホーム画面では 10 字前後で切れるので短く |
-| ストアのアプリ名（英語） | Onbashira: Japan Festival Ride | 海外では「Onbashira」を知らない人が多いので、よく検索される「Japan」「Festival」で何のゲームかを伝える（30 字） |
+| ストアのアプリ名（英語） | Onbashira: Japan Log Plunge | 海外では「Onbashira」を知らない人が多いので、「Japan」と、丸太（Log）が急坂を一気に突っ込む（Plunge）ことで何のゲームかを伝える（27 字） |
 | ホーム画面の名前（英語） | Onbashira 3D | |
 
 アプリ名に入れた語と、その理由：
@@ -20,13 +20,7 @@ Play Console の「ストアの掲載情報」に貼り付けて使います。�
 - **バランスゲーム**：ゲームの種類。祭りを知らない人にも遊び方が伝わる
 - **3D**：見た目の手がかり
 
-英語のアプリ名の候補（どれも 30 字以内）：
-
-| 案 | 字数 | 長所 | 短所 |
-| --- | --- | --- | --- |
-| **Onbashira: Japan Festival Ride**（おすすめ） | 30 | 「Japan」「Festival」は海外でよく検索される。祭りに乗るゲームだと伝わる | 「丸太」の語がない（簡単な説明で補う） |
-| Onbashira 3D: Log Balance Game | 30 | 遊び方（丸太の上でバランス）がいちばん正確に伝わる | 「Japan」「Festival」がなく、日本の祭りに興味がある人に届きにくい |
-| Onbashira: Japan Log Ride | 25 | 短く、丸太に乗ることが伝わる | 「Festival」がない |
+英語のアプリ名は **Onbashira: Japan Log Plunge**（27 字）。アプリ名に入らなかった「festival」「balance」は簡単な説明で補います。
 
 英語の簡単な説明には「log」「festival」「Japan」「balance」を入れて、アプリ名に入らなかった語を補います。
 
@@ -87,13 +81,13 @@ Google Play のルールで、アプリ名に「No.1」「無料」「人気」�
 **App name** (max 30 characters)
 
 ```
-Onbashira: Japan Festival Ride
+Onbashira: Japan Log Plunge
 ```
 
 **Short description** (max 80 characters)
 
 ```
-Balance on a giant sacred log sliding down a slope in a wild Japan festival!
+Balance on a sacred log plunging down a steep slope in a wild Japan festival!
 ```
 
 **Full description**
