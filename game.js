@@ -1190,14 +1190,18 @@ function btn(x, y, w, h, label, on, hl, size = 34) {
 
 // ================================================================ the rider (player) model
 class Rider {
-  constructor() { this.b = 0; this.bv = 0; this.grip = false; this.stam = 1; this.fallen = false; this.mie = 0; this.jolts = []; this.bumpT = 0.6; this.shake = 0; this.mieStep = 0; this.onJolt = null; this.saved = 0; this.hit = 0; }
+  constructor() {
+    this.b = 0; this.bv = 0; this.grip = false; this.stam = 1; this.fallen = false; this.mie = 0; this.jolts = []; this.bumpT = 0.6; this.shake = 0; this.mieStep = 0; this.onJolt = null; this.saved = 0; this.hit = 0;
+    this.waza = 0; this.combo = 0; this.maxCombo = 0; this.gripAt = -9; this.grades = { kami: 0, mi: 0, ok: 0 };
+  }
+  get mult() { return 1 + 0.25 * Math.min(this.combo, 8); } // up to ×3 for a streak of well-timed grips
   schedule(t, str, label, dir) { this.jolts.push({ t, str, label, dir: dir || (Math.random() < 0.5 ? -1 : 1), done: false }); }
   upcoming(now) { let best = null; for (const j of this.jolts) if (!j.done && j.t - now <= 1.25 && (!best || j.t < best.t)) best = j; return best; }
   update(dt, now, active, env) {
     if (this.fallen) return;
     if (!active) { this.grip = false; this.bv += -this.b * 4 * dt; this.bv *= Math.exp(-3 * dt); this.b += this.bv * dt; this.stam = Math.min(1, this.stam + dt * 0.3); this.shake *= Math.exp(-5 * dt); return; }
     const g = input.down.A && this.stam > 0.01;
-    if (g && !this.grip) Snd.grip();
+    if (g && !this.grip) { Snd.grip(); this.gripAt = now; this.stam = Math.max(0, this.stam - 0.06); } // each new grab costs a little: no free mashing
     this.grip = g;
     for (const j of this.jolts) if (!j.warned && !j.done && j.t - now <= 1.25) { j.warned = true; Snd.hyoshigi(); }
     if (g && this.stam < 0.3) { this.hbT = (this.hbT || 0) - dt; if (this.hbT <= 0) { this.hbT = 0.7; Snd.heartbeat(); } }
@@ -1215,13 +1219,21 @@ class Rider {
       if (j.done || now < j.t) continue;
       j.done = true;
       this.bv += j.dir * j.str * (g ? 0.2 : 1); this.shake = 0.12 + 0.18 * j.str;
-      if (g) { this.saved++; popText('耐えた！', '#a6f0a0', 36, 0.42); } else { this.hit++; popText('うわっ！', '#ffb08a', 40, 0.42); }
+      if (g) { // the later you grab before the jolt, the better
+        const lead = now - this.gripAt, grade = lead >= 0.06 && lead <= 0.4 ? 'kami' : lead <= 0.8 ? 'mi' : 'ok';
+        this.saved++; this.grades[grade]++;
+        if (grade !== 'ok') { this.combo++; this.maxCombo = Math.max(this.maxCombo, this.combo); }
+        const pts = Math.round({ kami: 60, mi: 30, ok: 10 }[grade] * j.str * this.mult); this.waza += pts;
+        const [txt, col] = { kami: ['神業！', '#ffe14d'], mi: ['見事！', '#a6f0a0'], ok: ['耐えた', '#d8e8d0'] }[grade];
+        popText(`${txt} +${pts}${this.combo >= 2 ? `　${this.combo}連続` : ''}`, col, grade === 'kami' ? 42 : 34, 0.42);
+        if (grade === 'kami') Snd.ooh(0.9);
+      } else { this.hit++; this.combo = 0; popText('うわっ！', '#ffb08a', 40, 0.42); }
       Snd.rumble(0.25 + j.str * 0.1); Snd.creak(); Music.swell(0.55 + j.str * 0.15); if (this.onJolt) this.onJolt(j);
     }
-    if (!g && Math.abs(this.b) < 0.55) { // 見栄: waving the 御幣
-      this.mie += dt * 6 * (env.cheer ?? 1);
+    if (!g && Math.abs(this.b) < 0.7) { // 見栄: waving the 御幣. Riskier leans earn more, and a streak multiplies it
+      this.mie += dt * 6 * (env.cheer ?? 1) * (1 + 2.5 * Math.abs(this.b)) * this.mult;
       this.swT = (this.swT || 0) - dt; if (this.swT <= 0) { this.swT = 0.45; Snd.swish(); }
-      if (this.mie >= this.mieStep + 40) { this.mieStep += 40; popText('見栄！', '#ffd34d', 28, 0.5); Snd.ooh(0.8); Music.swell(0.8); }
+      if (this.mie >= this.mieStep + 100) { this.mieStep += 100; popText(Math.abs(this.b) > 0.45 ? '大見栄！' : '見栄！', '#ffd34d', 28, 0.5); Snd.ooh(0.8); Music.swell(0.8); }
     }
     this.gaspT = (this.gaspT || 0) - dt;
     if (Math.abs(this.b) > 0.72 && !this.wasEdge && this.gaspT <= 0) { this.gaspT = 2.2; Snd.gasp(0.7 + Math.abs(this.b) * 0.4); }
@@ -1234,7 +1246,7 @@ class Rider {
 // ================================================================ stages
 const game = { shrine: 'kami', results: [], order: [], idx: 0 };
 const LYRICS = ['奥山の 大木 お願いだぁ〜', '氏子の皆様 お願いだぁ〜', '曳き出す御柱 お願いだぁ〜', '天下の大祭 お願いだぁ〜', '山の神様 お願いだぁ〜'];
-const CTL_COMMON = ['<kbd>←</kbd><kbd>→</kbd> / 画面の左右：体が傾いたら逆へ体重をかける（視界の傾き・腕のばたつき・画面の赤みが危険の合図）', '<kbd>スペース</kbd> 長押し / 画面中央を長押し：しがみつく。仲間が「来るぞ！」と叫んで柱に抱きついたら大揺れの合図（力を使い果たすと視界が狭まる）', 'しがみついていない間は御幣を振って「見栄」を切る → 得点'];
+const CTL_COMMON = ['<kbd>←</kbd><kbd>→</kbd> / 画面の左右：体が傾いたら逆へ体重をかける（視界の傾き・腕のばたつき・画面の赤みが危険の合図）', '<kbd>スペース</kbd> 長押し / 画面中央を長押し：しがみつく。仲間が「来るぞ！」と叫んで柱に抱きついたら大揺れの合図（力を使い果たすと視界が狭まる）', '<b>技</b>：揺れの直前ギリギリに掴むほど高得点（神業 &gt; 見事 &gt; 耐えた）。神業・見事が続くと連続倍率（最大×3）', '<b>見栄</b>：掴んでいない間は御幣を振って得点。傾いているほど「大見栄」で高得点、連続倍率もかかる'];
 
 class Stage {
   constructor() { this.phase = 'intro'; this.t = 0; this.pt = 0; this.scene = null; this.fallData = []; this.done = false; }
@@ -1251,7 +1263,7 @@ class Stage {
     if (this.phase !== 'play') return;
     this.phase = 'result'; input.mode = 'A';
     if (!this.R.fallen) { Music.set('result'); Snd.kachidoki(0.6); }
-    const r = this.result(); r.score = Math.round(clamp(r.score, 0, 1000));
+    const r = this.result(); r.score = Math.round(Math.max(0, r.score));
     game.results.push({ title: this.info().title, score: r.score, ok: !this.R.fallen });
     setTimeout(() => {
       if (cur !== this) return;
@@ -1299,7 +1311,7 @@ class Stage {
     if (!R.fallen) { R.update(dt, this.pt, active, env); if (R.fallen) this.playerFall(); }
     const p = this.rp.ps[this.ri];
     if (!R.fallen) {
-      const tee = active && !R.grip && Math.abs(R.b) > 0.5, tired = R.grip ? Math.pow(1 - R.stam, 2) : 0;
+      const tee = active && !R.grip && Math.abs(R.b) > 0.7, tired = R.grip ? Math.pow(1 - R.stam, 2) : 0;
       p.pose = R.grip ? 'hold' : tee ? 'teeter' : active || this.done ? 'sitwave' : 'sit';
       this.leanV = damp(this.leanV || 0, R.b, 14, dt);
       p.roll = (p.roll0 || 0) + this.leanV * 1.05 + (Math.random() - 0.5) * tired * 0.12; // trembling arms when the grip is giving out
@@ -1371,7 +1383,8 @@ class Stage {
   }
   riderHud(title, prog, label) {
     const R = this.R;
-    topBar(title, `見栄 ${Math.floor(R.mie)}`);
+    topBar(title, `技 ${Math.floor(R.waza)}　見栄 ${Math.floor(R.mie)}`);
+    if (R.combo >= 2 && this.phase === 'play' && !R.fallen) txt(`${R.combo}連続　×${R.mult.toFixed(2).replace(/0$/, '')}`, VW - 20, 104, 18, '#ffe14d', 'right', FONT_M, 4);
     const w = Math.min(420, VW - 40), x = (VW - w) / 2;
     panel(x - 10, 62, w + 20, 34); bar(x, 72, w, 14, prog, '#e8b64c'); txt(label, x + w / 2, 79, 13, '#fff', 'center', FONT_G, 3);
     if (this.phase !== 'play' || R.fallen) return;
@@ -1410,14 +1423,14 @@ class Stage {
     hc.restore();
   }
   result() {
-    const R = this.R, ok = !R.fallen, prog = ok ? 1 : this.progAtFall;
-    const score = 600 * prog + Math.min(300, R.mie) + (ok ? 100 : 0);
-    const t = this.info().title;
+    const R = this.R, ok = !R.fallen, prog = ok ? 1 : this.progAtFall, clean = ok && R.hit === 0;
+    const score = 500 * prog + R.waza + R.mie + (ok ? 100 : 0) + (clean ? 100 : 0);
+    const t = this.info().title, G = R.grades;
     return {
       head: ok ? `${t}　乗り切った！` : `${t}　振り落とされた…`, score,
-      lines: [ok ? '最後まで御柱から落ちなかった。' : `${Math.floor(prog * 100)}% の地点で振り落とされた。`,
-        `見栄（御幣を振った見せ場）：${Math.floor(R.mie)}　／　大揺れを耐えた：${R.saved} 回`,
-        `仲間の乗り手：${this.npcAlive()} / ${this.npc.length} 人が残った`],
+      lines: [ok ? `最後まで御柱から落ちなかった。（+100）${clean ? '　一度も揺さぶられず無傷！（+100）' : ''}` : `${Math.floor(prog * 100)}% の地点で振り落とされた。`,
+        `技：${Math.floor(R.waza)} 点（神業 ${G.kami}・見事 ${G.mi}・耐えた ${G.ok}／最大 ${R.maxCombo} 連続）`,
+        `見栄：${Math.floor(R.mie)} 点　　仲間の乗り手：${this.npcAlive()} / ${this.npc.length} 人が残った`],
     };
   }
   lyricHud() {
@@ -1874,19 +1887,24 @@ function setStage(s) { if (cur) cur.dispose(); cur = s; s.init(); }
 function stageList() { return game.shrine === 'kami' ? [Yamadashi, Kiotoshi, Kawagoshi, Tatemashira] : [Yamadashi, Kiotoshi, Tatemashira]; }
 function startGame() { game.results = []; game.order = stageList(); game.idx = 0; setStage(new game.order[0]()); }
 function nextStage() { hideCard(); game.idx++; if (game.idx < game.order.length) setStage(new game.order[game.idx]()); else showFinal(); }
+const RANKS = [3200, 2200, 1500, 1000]; // average points per act
+const bestKey = () => 'onbashira-best-' + game.shrine;
+function getBest() { try { return +localStorage.getItem(bestKey()) || 0; } catch (_) { return 0; } }
+function setBest(v) { try { localStorage.setItem(bestKey(), String(v)); } catch (_) { /* private mode */ } }
 function rankOf(avg, allOk) {
-  if (avg >= 880 && allOk) return ['天下の乗り手', '諏訪の神々もご照覧。御柱とひとつになった！'];
-  if (avg >= 740) return ['名乗り手', '振り落とされず、見栄も見事。'];
-  if (avg >= 580) return ['頼れる氏子', '次の寅年・申年が待ち遠しい。'];
-  if (avg >= 400) return ['度胸ある乗り手', 'まだまだ伸びしろあり。ヨイサ！'];
+  if (avg >= RANKS[0] && allOk) return ['天下の乗り手', '諏訪の神々もご照覧。御柱とひとつになった！'];
+  if (avg >= RANKS[1]) return ['名乗り手', '振り落とされず、技も見栄も見事。'];
+  if (avg >= RANKS[2]) return ['頼れる氏子', '次の寅年・申年が待ち遠しい。'];
+  if (avg >= RANKS[3]) return ['度胸ある乗り手', 'まだまだ伸びしろあり。ヨイサ！'];
   return ['見習い乗り手', 'まずはしっかりしがみつくところから。'];
 }
 function showFinal() {
   const total = game.results.reduce((a, r) => a + r.score, 0), avg = total / Math.max(1, game.results.length);
   const [rank, msg] = rankOf(avg, game.results.every((r) => r.ok));
+  const best = getBest(), isNew = total > best; if (isNew) setBest(total);
   const rows = game.results.map((r) => `<tr><td>${r.title}${r.ok ? '' : '（落下）'}</td><td class="s">${r.score} 点</td></tr>`).join('');
   Snd.rappa(); Music.set('result');
-  showCard(`<h2>御柱祭　結果</h2><table>${rows}</table><div class="big">合計 ${total} 点</div>
+  showCard(`<h2>御柱祭　結果</h2><table>${rows}</table><div class="big">合計 ${total} 点</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">自己ベスト更新！</b>（これまで ${best} 点）` : `自己ベスト ${best} 点`}</p>
     <div class="rank">称号「${rank}」</div><p style="text-align:center">${msg}</p>
     <div class="row"><button data-act="go">もう一度</button><button class="alt" data-act="title">タイトルへ</button></div>`,
   { go: () => { hideCard(); startGame(); }, title: () => showTitle() });
@@ -1905,6 +1923,7 @@ function showTitle() {
         <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>下社</b>（春宮・秋宮）<br>山出し → 木落し → 建御柱<br><small>名物・急坂の木落しで先頭に乗る</small></button>
       </div>
       <div class="ctl">${CTL_COMMON.join('<br>')}</div>
+      ${getBest() ? `<p style="text-align:center">${k ? '上社' : '下社'}の自己ベスト：<b>${getBest()} 点</b></p>` : ''}
       <div class="row"><button data-act="go">祭りをはじめる</button></div>
       <div class="note"><kbd>M</kbd> で音のオン・オフ</div>`,
     { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, go: () => { hideCard(); startGame(); } });
