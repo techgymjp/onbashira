@@ -868,9 +868,56 @@ const Snd = {
       this.ac = new AC(); this.master = this.ac.createGain(); this.master.gain.value = this.on ? 0.7 : 0; this.master.connect(this.ac.destination);
       const len = this.ac.sampleRate; this.nbuf = this.ac.createBuffer(1, len, this.ac.sampleRate);
       const d = this.nbuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.makeScrape();
     }
     if (this.ac.state === 'suspended') this.ac.resume();
     Music.start();
+  },
+  // the pillar dragging over earth and stones: a low 「ズズズ…」 plus a gritty, grainy upper band, both following the log's speed
+  makeScrape() {
+    const ac = this.ac, src = ac.createBufferSource(); src.buffer = this.nbuf; src.loop = true;
+    const lo = ac.createBiquadFilter(); lo.type = 'bandpass'; lo.frequency.value = 160; lo.Q.value = 0.9;
+    const hi = ac.createBiquadFilter(); hi.type = 'bandpass'; hi.frequency.value = 950; hi.Q.value = 1.4;
+    const hg = ac.createGain(); hg.gain.value = 0.35;
+    const grain = ac.createGain(); grain.gain.value = 0.6; // amplitude wobble = the log catching on stones
+    const lfo = ac.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 7; const lg = ac.createGain(); lg.gain.value = 0.4; lfo.connect(lg).connect(grain.gain); lfo.start();
+    const out = ac.createGain(); out.gain.value = 0;
+    src.connect(lo).connect(grain); src.connect(hi).connect(hg).connect(grain); grain.connect(out).connect(this.master); src.start();
+    this.scr = { out, lo, hi, lfo };
+  },
+  scrape(level) { // 0..1
+    if (!this.scr) return; const t = this.ac.currentTime, L = clamp(level, 0, 1);
+    this.scr.out.gain.setTargetAtTime(L * 0.55, t, 0.15);
+    this.scr.lo.frequency.setTargetAtTime(130 + L * 120, t, 0.2); this.scr.hi.frequency.setTargetAtTime(800 + L * 700, t, 0.2);
+    this.scr.lfo.frequency.setTargetAtTime(5 + L * 9 + Math.random() * 3, t, 0.3);
+  },
+  // UI buttons: a dry wooden 「カチッ」 like the festival's 拍子木 clappers
+  click() {
+    if (!this.ac || !this.on) return; const ac = this.ac, t = ac.currentTime + 0.01;
+    for (const [f, v, d] of [[2350, 0.22, 0.05], [3480, 0.1, 0.035], [1180, 0.08, 0.06]]) {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(this.master); o.start(t); o.stop(t + d + 0.02);
+    }
+    this.noise(t, 0.03, 3000, 0.12, 'highpass', 0.7);
+  },
+  // the player is thrown off: air rushing past, falling in pitch
+  whoosh() {
+    if (!this.ok()) return; const ac = this.ac, t = ac.currentTime;
+    const s = ac.createBufferSource(); s.buffer = this.nbuf; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6;
+    f.frequency.setValueAtTime(2200, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.75);
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + 0.85);
+  },
+  // ...and lands hard: a deep body thump with a dusty scatter (or a splash in the river)
+  bodyfall(wet = false) {
+    if (!this.ok()) return; const ac = this.ac, t = ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.75, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.4);
+    this.noise(t, 0.22, 600, 0.3, 'lowpass', 0.8);
+    if (wet) { this.noise(t + 0.01, 0.7, 1100, 0.35, 'bandpass', 0.6); this.noise(t + 0.05, 0.5, 2400, 0.12, 'bandpass', 1); }
+    else this.noise(t + 0.03, 0.45, 1800, 0.07, 'bandpass', 0.7);
   },
   toggle() { this.on = !this.on; if (this.master) this.master.gain.value = this.on ? 0.7 : 0; return this.on; },
   ok() { return this.ac && this.on && this.ac.state === 'running'; },
@@ -1198,7 +1245,7 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) touch.add
 touch.addEventListener('contextmenu', (e) => e.preventDefault());
 const muteBtn = document.getElementById('mute');
 function refreshMuteLabel() { muteBtn.textContent = t(Snd.on ? 'mute_on' : 'mute_off'); muteBtn.setAttribute('aria-label', t('mute_label')); }
-function toggleMute() { Snd.unlock(); Snd.toggle(); refreshMuteLabel(); }
+function toggleMute() { Snd.unlock(); Snd.toggle(); refreshMuteLabel(); Snd.click(); }
 refreshMuteLabel();
 muteBtn.addEventListener('click', toggleMute);
 
@@ -1207,7 +1254,7 @@ const card = document.getElementById('card');
 let cardHandlers = {};
 function showCard(html, handlers = {}) {
   card.innerHTML = html; card.classList.remove('hidden'); cardHandlers = handlers;
-  card.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); Snd.unlock(); const h = cardHandlers[b.dataset.act]; if (h) h(b); }));
+  card.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); Snd.unlock(); Snd.click(); const h = cardHandlers[b.dataset.act]; if (h) h(b); }));
   Ads.setBanner(!!handlers.banner);
 }
 function hideCard() { card.classList.add('hidden'); cardHandlers = {}; Ads.setBanner(false); }
@@ -1455,7 +1502,8 @@ class Stage {
     const o = this.rg.localToWorld(V()), sd = this.rg.localToWorld(V(-Math.sign(this.R.b || 1), 0, 0)).sub(o).normalize();
     const vel = this.velocity().multiplyScalar(0.7).addScaledVector(sd, rand(3, 4.5)).add(V(0, rand(2.5, 4), 0));
     this.fallBody = this.spawnFallen(w, vel, '#b3242a', '#f2efe6');
-    Snd.scream(); Snd.sigh(1.3, 0.55); Music.set('fallen'); popText(t('fell'), '#ff8a7a', 50);
+    if (this.fallBody) this.fallBody.player = true;
+    Snd.whoosh(); Snd.scream(); Snd.sigh(1.3, 0.55); Music.set('fallen'); popText(t('fell'), '#ff8a7a', 50);
   }
   spawnFallen(w, vel, top, pants) {
     const i = this.fallData.length, f = this.fallenP.ps[i]; if (!f) return null;
@@ -1476,7 +1524,7 @@ class Stage {
       if (f.rest) continue; const p = f.p;
       f.v.y -= 9.8 * dt; p.x += f.v.x * dt; p.y += f.v.y * dt; p.z += f.v.z * dt; p.pitch += f.spin.x * dt; p.roll += f.spin.z * dt;
       const g = this.ground(p.x, p.z);
-      if (p.y <= g) { if (!f.landed) { f.landed = true; Snd.thud(); } p.y = g; f.v.multiplyScalar(0.5); f.v.y = Math.abs(f.v.y) * 0.25; f.spin.multiplyScalar(0.5); if (f.v.length() < 0.7) { f.rest = true; p.pitch = -Math.PI / 2; p.roll = 0; p.y = g + 0.14; } }
+      if (p.y <= g) { if (!f.landed) { f.landed = true; if (f.player) Snd.bodyfall(this instanceof Kawagoshi && (this.wet || 0) > 0.3); else Snd.thud(); } p.y = g; f.v.multiplyScalar(0.5); f.v.y = Math.abs(f.v.y) * 0.25; f.spin.multiplyScalar(0.5); if (f.v.length() < 0.7) { f.rest = true; p.pitch = -Math.PI / 2; p.roll = 0; p.y = g + 0.14; } }
     }
     this.fallenP.update();
   }
@@ -1505,6 +1553,7 @@ class Stage {
     pos.x += rand(-sv, sv); pos.y += rand(-sv, sv); pos.z += rand(-sv, sv);
     camera.fov = damp(camera.fov, BASE_FOV + sp * 0.8, 3, dt); camera.updateProjectionMatrix();
     if (!(this instanceof Tatemashira)) Music.extraWind = sp * 0.0045;
+    this.scrapeL = this instanceof Tatemashira ? 0 : clamp(this.velocity().length() / 14, 0, 1) * (1 - 0.75 * clamp(this.wet || 0, 0, 1)); // floating in the river: less scraping
     this.cam(pos, look, k, dt); this.camRoll(dt);
   }
   riderHud(title, prog, label) {
@@ -1843,6 +1892,7 @@ class Kawagoshi extends Stage {
       const front = this.z + len / 2, back = this.z - len / 2;
       if (!this.enterSched && front > -2 && this.vz > 0.2) { const tt = (2 - front) / this.vz; if (tt < 1.2) { this.enterSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.9, '入水！'); Snd.warcry(Math.max(0, tt - 0.4), 1.1); } }
       if (!this.exitSched && front > 21 && this.vz > 0.2) { const tt = (25 - front) / this.vz; if (tt < 1.2) { this.exitSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.8, '岸に乗り上げる'); } }
+      this.wet = w;
       if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.5, 2.3); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
       if (w > 0.3) { this.coldT -= dt; if (this.coldT <= 0) { this.coldT = rand(2.5, 4); R.stam = Math.max(0, R.stam - 0.12); popText(t('cold'), '#bfe6ff', 30, 0.55); Snd.splash(); const p = this.playerWorld(); for (let i = 0; i < 30; i++) this.fx.spawn(p.x + rand(-1, 1), p.y - 0.8, p.z + rand(-1, 1), rand(-2, 2), rand(2, 5), rand(-2, 2), 1.1, '#eaf7ff', 9.8, 0.4); } }
     }
@@ -2139,6 +2189,7 @@ function step(now) {
   SKY_MAT.uniforms.time.value = now / 1000;
   if (cur) {
     if (!game.paused) cur.update(dt);
+    Snd.scrape(!game.paused && cur.phase === 'play' ? cur.scrapeL || 0 : 0);
     GRASS_U.value = now / 1000; GRADE.uniforms.time.value = now / 1000;
     const vis = cur.visual ? cur.visual() : { danger: 0, fatigue: 0 };
     GRADE.uniforms.danger.value = damp(GRADE.uniforms.danger.value, vis.danger, 6, dt);
