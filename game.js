@@ -1236,13 +1236,21 @@ function drawPops(dt) {
     const p = pops[i]; p.t += dt;
     if (p.t > 1.0) { pops.splice(i, 1); continue; }
     const a = 1 - smooth(0.6, 1.0, p.t), sc = 1 + 0.4 * (1 - smooth(0, 0.15, p.t));
-    hc.globalAlpha = a; txt(p.text, VW / 2, VH * p.y - p.t * 40, Math.min(p.size, VW / 9) * sc, p.color, 'center', FONT_M, 6); hc.globalAlpha = 1;
+    let size = Math.min(p.size, VW / 9) * sc;
+    hc.font = `bold ${size}px ${FONT_M}`; const w = hc.measureText(p.text).width + 12; if (w > VW * 0.92) size *= VW * 0.92 / w; // long pop-ups ("神業！ +286　12連続") shrink to fit
+    hc.globalAlpha = a; txt(p.text, VW / 2, VH * p.y - p.t * 40, size, p.color, 'center', FONT_M, 6); hc.globalAlpha = 1;
   }
 }
-function topBar(title, right) {
-  const s = Math.min(1, VW / 700);
-  panel(10, 10, 210 * s + 40, 44); txt(title, 24, 32, 22 * s + 4, '#ffe9b8', 'left', FONT_M, 0);
-  if (right) txt(right, VW - 86, 32, Math.min(20, VW / 22), '#ffd34d', 'right');
+function topBar(title, right) { // returns the y the score line ended up on (it drops below the progress bar when the screen is too narrow)
+  const s = Math.min(1, VW / 700), ts = 22 * s + 4;
+  hc.font = `bold ${ts}px ${FONT_M}`; const tw = hc.measureText(title).width;
+  panel(10, 10, tw + 28, 44); txt(title, 24, 32, ts, '#ffe9b8', 'left', FONT_M, 0);
+  if (!right) return 32;
+  const rs = Math.min(20, VW / 22); hc.font = `bold ${rs}px ${FONT_G}`; const rw = hc.measureText(right).width;
+  const fits = 10 + tw + 28 + 16 + rw <= VW - 86;
+  const y = fits ? 32 : 116;
+  txt(right, fits ? VW - 86 : VW - 16, y, rs, '#ffd34d', 'right');
+  return y;
 }
 function btn(x, y, w, h, label, on, hl, size = 34) {
   rrect(x, y, w, h, 14);
@@ -1313,12 +1321,12 @@ class Rider {
 const game = { shrine: 'kami', results: [], order: [], idx: 0, retries: 0, screen: 'title', paused: false };
 const once = (f) => { let busy = false; return async (...a) => { if (busy) return; busy = true; try { await f(...a); } finally { busy = false; } }; };
 const LYRICS = ['lyr1', 'lyr2', 'lyr3', 'lyr4', 'lyr5']; // i18n keys
+const TOUCH_FIRST = NATIVE || matchMedia('(pointer: coarse)').matches; // phones: explain the on-screen controls, not the keyboard
 const HOWTO = () => `<h2>${t('howto')}</h2>
   <p>${t('ht_intro')}</p>
   <h3>${t('ht_ctl')}</h3>
-  <table><tr><td>${t('ctl_lean')}</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>${t('ctl_lean_touch')}</td></tr>
-  <tr><td>${t('ctl_grip')}</td><td>${t('ctl_grip_key')}</td><td>${t('ctl_grip_touch')}</td></tr>
-  <tr><td>${t('ctl_mute')}</td><td><kbd>M</kbd></td><td>${t('ctl_mute_touch')}</td></tr></table>
+  <table>${[['ctl_lean', '<kbd>←</kbd> <kbd>→</kbd>', 'ctl_lean_touch'], ['ctl_grip', t('ctl_grip_key'), 'ctl_grip_touch'], ['ctl_mute', '<kbd>M</kbd>', 'ctl_mute_touch']]
+    .map(([k, key, tk]) => `<tr><td>${t(k)}</td>${TOUCH_FIRST ? `<td>${t(tk)}</td>` : `<td>${key}</td><td>${t(tk)}</td>`}</tr>`).join('')}</table>
   <h3>${t('ht_read')}</h3>
   <p>${t('read_intro')}</p>
   <ul>${['read_tilt', 'read_danger', 'read_jolt', 'read_tired'].map((k) => `<li>${t(k)}</li>`).join('')}</ul>
@@ -1329,7 +1337,7 @@ const HOWTO = () => `<h2>${t('howto')}</h2>
   <h3>${t('ht_flow')}</h3>
   <table>${[1, 2, 3, 4].map((i) => `<tr><td>${t('s' + i)}</td><td>${t('flow' + i)}</td></tr>`).join('')}</table>
   <p>${t('ht_shrines')}</p>
-  <div class="row"><button data-act="back">${t('back')}</button></div>`;
+  <div class="row foot"><button data-act="back">${t('back')}</button></div>`;
 
 class Stage {
   constructor() { this.phase = 'intro'; this.t = 0; this.pt = 0; this.scene = null; this.fallData = []; this.done = false; }
@@ -1353,7 +1361,7 @@ class Stage {
       game.screen = 'stageResult';
       const last = game.idx + 1 >= game.order.length;
       showCard(`<h2>${r.head}</h2>${r.lines.map((l) => `<p>${l}</p>`).join('')}<div class="big">${t('pts', { n: r.score })}</div>
-        <div class="row"><button data-act="go">${t(last ? 'see_results' : 'next_act')}</button></div>`,
+        <div class="row foot"><button data-act="go">${t(last ? 'see_results' : 'next_act')}</button></div>`,
       { banner: true, go: once(async () => { if (!last) await Ads.showInterstitial(); nextStage(); }) });
     };
     if (this.R.fallen && Ads.rewardAvailable && game.retries < MAX_RETRY) this.offerRetry(showResult);
@@ -1492,8 +1500,8 @@ class Stage {
   riderHud(title, prog, label) {
     const R = this.R;
     speedLines(this.phase === 'play' ? this.speed || 0 : 0);
-    topBar(title, t('hud_score', { w: Math.floor(R.waza), m: Math.floor(R.mie) }));
-    if (R.combo >= 2 && this.phase === 'play' && !R.fallen) txt(t('hud_combo', { n: R.combo, x: R.mult.toFixed(2).replace(/0$/, '') }), VW - 20, 104, 18, '#ffe14d', 'right', FONT_M, 4);
+    const sy = this.scoreY = topBar(title, t('hud_score', { w: Math.floor(R.waza), m: Math.floor(R.mie) }));
+    if (R.combo >= 2 && this.phase === 'play' && !R.fallen) txt(t('hud_combo', { n: R.combo, x: R.mult.toFixed(2).replace(/0$/, '') }), VW - 16, sy > 32 ? sy + 26 : 116, 18, '#ffe14d', 'right', FONT_M, 4);
     const w = Math.min(420, VW - 40), x = (VW - w) / 2;
     panel(x - 10, 62, w + 20, 34); bar(x, 72, w, 14, prog, '#e8b64c'); txt(label, x + w / 2, 79, 13, '#fff', 'center', FONT_G, 3);
     if (this.phase !== 'play' || R.fallen) return;
@@ -1523,8 +1531,9 @@ class Stage {
   }
   lyricHud() {
     if (this.lyricT > 0 && this.phase === 'play') {
-      hc.globalAlpha = Math.min(1, this.lyricT); panel(16, 104, Math.min(330, VW * 0.6), 56);
-      txt(t('kiyari'), 30, 120, 13, '#ffd34d', 'left', FONT_G, 0); txt('♪ ' + this.lyric, 30, 142, Math.min(19, VW / 24), '#fff', 'left', FONT_M, 0); hc.globalAlpha = 1;
+      const y = this.scoreY > 32 ? 160 : 104; // below the score line when that had to drop down (narrow screens)
+      hc.globalAlpha = Math.min(1, this.lyricT); panel(16, y, Math.min(330, VW - 32), 56);
+      txt(t('kiyari'), 30, y + 16, 13, '#ffd34d', 'left', FONT_G, 0); txt('♪ ' + this.lyric, 30, y + 38, Math.min(19, VW / 24), '#fff', 'left', FONT_M, 0); hc.globalAlpha = 1;
     }
   }
 }
@@ -2009,8 +2018,8 @@ function showFinal() {
   Snd.rappa(); Music.set('result'); game.screen = 'final';
   showCard(`<h2>${t('final_h')}</h2><table>${rows}</table>${game.retries ? `<p class="note">${t('retries_tag', { n: game.retries })}</p>` : ''}<div class="big">${t('total', { n: total })}</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">${t('new_best')}</b>${best ? t('prev_best', { n: best }) : ''}` : t('best', { n: best })}</p>
     <div class="rank">${t('rank', { r: rank })}</div><p style="text-align:center">${msg}</p>
-    <div class="row share"><button class="sh" data-act="share">${t('share')}</button><button class="sh x" data-act="x">${t('post_x')}</button></div>
-    <div class="row"><button data-act="go">${t('again')}</button><button class="alt" data-act="title">${t('to_title')}</button></div>`,
+    <div class="foot"><div class="row share"><button class="sh" data-act="share">${t('share')}</button><button class="sh x" data-act="x">${t('post_x')}</button></div>
+    <div class="row"><button data-act="go">${t('again')}</button><button class="alt" data-act="title">${t('to_title')}</button></div></div>`,
   { banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }), title: once(async () => { await Ads.showInterstitial(); showTitle(); }), share: (b) => shareResult(total, rank, b), x: () => postToX(total, rank) });
   cur.phase = 'final';
 }
@@ -2048,7 +2057,7 @@ function showTitle() {
         <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>${t('shimo')}</b><span class="acts">${t('acts', { n: 3 })}</span></button>
       </div>
       ${best ? `<p class="note">${t('best', { n: best })}</p>` : ''}
-      <div class="row"><button data-act="go">${t('start')}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
+      <div class="row foot"><button data-act="go">${t('start')}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
       <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div>`,
     { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }),
@@ -2130,5 +2139,5 @@ document.getElementById('loading').remove();
 let deep = false;
 if (qs.get('stage')) { deep = true; game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); } // @web-only (development: start from an act)
 if (!deep) showTitle();
-window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input }; // @web-only (automated tests and screenshots; stripped from the app build)
+window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input, showFinal }; // @web-only (automated tests and screenshots; stripped from the app build)
 requestAnimationFrame(frame);

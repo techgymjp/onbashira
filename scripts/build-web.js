@@ -6,7 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const out = path.join(root, 'www');
 fs.rmSync(out, { recursive: true, force: true });
-for (const item of ['index.html', 'style.css', 'game.js', 'i18n.js', 'ads.js', 'lang', 'vendor']) {
+for (const item of ['index.html', 'favicon.png', 'style.css', 'game.js', 'i18n.js', 'ads.js', 'lang', 'vendor']) {
   const src = path.join(root, item);
   if (!fs.existsSync(src)) throw new Error(`missing ${item}`);
   fs.cpSync(src, path.join(out, item), { recursive: true });
