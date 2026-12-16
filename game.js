@@ -451,46 +451,150 @@ const RIG = (() => {
   const leg = (sx) => { const th = O(hip, sx * 0.1, -0.06, 0), thigh = O(th, 0, -0.21, 0), kn = O(th, 0, -0.43, 0), shin = O(kn, 0, -0.2, 0), foot = O(kn, 0, -0.41, 0.06); return { th, thigh, kn, shin, foot }; };
   return { base, hip, pelvis, spine, torso, obi, head, L: arm(1), R: arm(-1), LL: leg(1), LR: leg(-1) };
 })();
-const GEO_P = {
-  torso: new THREE.CylinderGeometry(0.18, 0.215, 0.6, 12).scale(1, 1, 0.66),
-  obi: new THREE.CylinderGeometry(0.19, 0.19, 0.1, 12).scale(1, 1, 0.68),
-  pelvis: new THREE.CylinderGeometry(0.17, 0.155, 0.2, 10).scale(1, 1, 0.72),
-  sleeve: new THREE.CylinderGeometry(0.075, 0.105, 0.32, 8),
-  fore: new THREE.CapsuleGeometry(0.042, 0.2, 3, 8),
-  hand: new THREE.SphereGeometry(0.05, 8, 6).scale(0.9, 1.25, 0.7),
-  thigh: new THREE.CapsuleGeometry(0.075, 0.28, 3, 8),
-  shin: new THREE.CapsuleGeometry(0.058, 0.3, 3, 8),
-  foot: new THREE.BoxGeometry(0.1, 0.07, 0.25),
-  head: new THREE.SphereGeometry(0.115, 18, 14).scale(0.9, 1.06, 0.98),
-  hair: new THREE.SphereGeometry(0.121, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.48).scale(0.92, 1, 1).translate(0, 0.012, -0.006),
-  band: new THREE.TorusGeometry(0.111, 0.019, 6, 18).rotateX(Math.PI / 2).translate(0, 0.045, 0),
-};
+// ---- human body parts, built procedurally; 'hi' for people near the camera, 'lo' for distant crowds
+function loft(rings, seg, { a0 = Math.PI, a1 = Math.PI * 3, ex = 2 } = {}) {
+  // rings: [y, halfWidth(x), halfDepth(z), zOffset, angleFrom, angleTo]; angle 0 = front (+z); superellipse section
+  const pos = [], uv = [], idx = [], n = rings.length, cols = seg + 1, full = Math.abs(a1 - a0 - Math.PI * 2) < 1e-6;
+  for (let i = 0; i < n; i++) {
+    const [y, w, d, zo = 0, A0 = a0, A1 = a1] = rings[i];
+    for (let j = 0; j <= seg; j++) {
+      const a = lerp(A0, A1, j / seg), s = Math.sin(a), c = Math.cos(a), k = 2 / ex;
+      pos.push(Math.sign(s) * Math.pow(Math.abs(s), k) * w, y, Math.sign(c) * Math.pow(Math.abs(c), k) * d + zo); uv.push(j / seg, i / (n - 1));
+    }
+  }
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < seg; j++) { const a = i * cols + j, b = a + cols; if (rings[i][0] > rings[i + 1][0]) idx.push(a, b, a + 1, a + 1, b, b + 1); else idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.computeVertexNormals();
+  if (full) { const nr = g.attributes.normal; for (let i = 0; i < n; i++) { const p = i * cols, q = p + seg, v = V(nr.getX(p) + nr.getX(q), nr.getY(p) + nr.getY(q), nr.getZ(p) + nr.getZ(q)).normalize(); nr.setXYZ(p, v.x, v.y, v.z); nr.setXYZ(q, v.x, v.y, v.z); } }
+  return g;
+}
+function ribbon(pts, outs, width) { // flat band through pts, lying on the surface whose outward normals are outs
+  const pos = [], idx = [], uv = [];
+  for (let i = 0; i < pts.length; i++) {
+    const t = pts[Math.min(i + 1, pts.length - 1)].clone().sub(pts[Math.max(i - 1, 0)]).normalize(), across = V().crossVectors(t, outs[i]).normalize().multiplyScalar(width / 2);
+    const p = pts[i]; pos.push(p.x - across.x, p.y - across.y, p.z - across.z, p.x + across.x, p.y + across.y, p.z + across.z); uv.push(0, i / (pts.length - 1), 1, i / (pts.length - 1));
+    if (i) { const a = (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const ell = (rx, ry, rz, ws, hs, x = 0, y = 0, z = 0) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z);
+const cap = (r, len, ws) => new THREE.CapsuleGeometry(r, len, 2, ws);
+function headPt(x, y, z) { // unit direction -> point on the head surface (head node space)
+  let X = x * 0.076, Y = y * 0.112, Z = z * 0.097;
+  const jaw = smooth(-0.15, -0.95, y);
+  X *= (1 - 0.3 * jaw) * (1 + 0.05 * smooth(0, 0.7, y));
+  if (z > 0) Z += 0.014 * smooth(-0.35, -0.95, y) * smooth(0.3, 0.95, z) - 0.012 * jaw * (1 - z);
+  else Z *= 1 + 0.1 * smooth(-0.3, 0.5, y);
+  if (z > 0) {
+    const g = (a, b, sa, sb) => Math.exp(-((x - a) ** 2) / sa - ((y - b) ** 2) / sb);
+    Z += 0.006 * (g(0.3, 0.24, 0.06, 0.008) + g(-0.3, 0.24, 0.06, 0.008));   // brow ridge
+    Z -= 0.008 * (g(0.33, 0.07, 0.02, 0.012) + g(-0.33, 0.07, 0.02, 0.012)); // eye sockets
+    Z += 0.005 * (g(0.48, -0.25, 0.04, 0.04) + g(-0.48, -0.25, 0.04, 0.04)); // cheekbones
+    Z += 0.004 * g(0, -0.56, 0.03, 0.006);                                     // lips
+  }
+  return V(X, Y, Z);
+}
+function headGeo(ws, hs, scale = 1, map = null) {
+  const g = new THREE.SphereGeometry(1, ws, hs), pa = g.attributes.position;
+  for (let k = 0; k < pa.count; k++) { const d = V(pa.getX(k), pa.getY(k), pa.getZ(k)).normalize(), p = map ? map(d, headPt(d.x, d.y, d.z)) : headPt(d.x, d.y, d.z).multiplyScalar(scale); pa.setXYZ(k, p.x, p.y, p.z); }
+  g.computeVertexNormals(); return g;
+}
+const onFace = (x, y, z, out = 0) => { const d = V(x, y, z).normalize(), p = headPt(d.x, d.y, d.z); return p.addScaledVector(d, out); };
+function buildBody(lod) {
+  const hi = lod === 'hi', S = hi ? 24 : 12, merge = mergeGeos;
+  // torso: chest, waist, shoulders. The happi coat opens at the front in a V over a white undershirt.
+  const T = [[-0.31, 0.158, 0.112], [-0.2, 0.162, 0.115], [-0.06, 0.172, 0.124, 0.006], [0.08, 0.186, 0.132, 0.014], [0.17, 0.196, 0.128, 0.01], [0.225, 0.192, 0.112, 0.002], [0.26, 0.165, 0.098], [0.29, 0.12, 0.082], [0.318, 0.075, 0.064], [0.332, 0.05, 0.05], [0.336, 0.002, 0.002]];
+  const wedge = (y) => lerp(0.16, 0.85, smooth(0.0, 0.3, y));
+  const shirt = loft(T.map(([y, w, d, zo]) => [y, w * 0.975, d * 0.975, zo]), S);
+  const coatR = T.filter((r) => r[0] <= 0.3).map(([y, w, d, zo = 0]) => [y, w * 1.012, d * 1.02, zo, wedge(y), Math.PI * 2 - wedge(y)]);
+  const coat = loft(coatR, S, { ex: 2.2 });
+  // collar band (襟) along the coat's opening and round the back of the neck
+  const surf = (y, a, f = 1.03) => { const r = coatR.find((q, i) => i === coatR.length - 1 || coatR[i + 1][0] > y) || coatR[0], i = coatR.indexOf(r), r2 = coatR[Math.min(i + 1, coatR.length - 1)], t = r2[0] > r[0] ? clamp((y - r[0]) / (r2[0] - r[0]), 0, 1) : 0, w = lerp(r[1], r2[1], t) * f, d = lerp(r[2], r2[2], t) * f, zo = lerp(r[3] || 0, r2[3] || 0, t), s = Math.sin(a), c = Math.cos(a); return V(Math.sign(s) * Math.pow(Math.abs(s), 0.9) * w, y, Math.sign(c) * Math.pow(Math.abs(c), 0.9) * d + zo); };
+  const cp = [], co = [];
+  for (let y = -0.3; y <= 0.29; y += hi ? 0.03 : 0.06) { cp.push(surf(y, wedge(y))); }
+  const nb = hi ? 12 : 6;
+  for (let k = 1; k < nb; k++) { const a = lerp(wedge(0.3), Math.PI * 2 - wedge(0.3), k / nb); cp.push(V(Math.sin(a) * 0.085, 0.31 + 0.015 * Math.sin((k / nb) * Math.PI), Math.cos(a) * 0.07 - 0.012)); }
+  for (let y = 0.29; y >= -0.3; y -= hi ? 0.03 : 0.06) cp.push(surf(y, Math.PI * 2 - wedge(y)));
+  for (const p of cp) co.push(V(p.x, p.y > 0.3 ? 0.4 : 0.05, p.z).normalize());
+  const collar = ribbon(cp, co, 0.05);
+  const hem = loft([[0.07, 0.185, 0.13, 0, 0.3, Math.PI * 2 - 0.3], [-0.06, 0.2, 0.145, 0, 0.32, Math.PI * 2 - 0.32], [-0.2, 0.218, 0.162, 0, 0.36, Math.PI * 2 - 0.36]], S, { ex: 2.2 });
+  const obi = loft([[0.055, 0.19, 0.135], [0.045, 0.194, 0.139], [-0.045, 0.194, 0.139], [-0.055, 0.19, 0.135]], S, { ex: 2.2 });
+  const pelvis = loft([[0.09, 0.165, 0.12], [0, 0.172, 0.126], [-0.08, 0.16, 0.12], [-0.12, 0.1, 0.08], [-0.13, 0.002, 0.002]], S);
+  const sleeve = loft([[0.16, 0.05, 0.055], [0.11, 0.07, 0.072], [0.0, 0.08, 0.082], [-0.12, 0.088, 0.088], [-0.165, 0.09, 0.09], [-0.16, 0.075, 0.076]], S, { ex: 2.3 });
+  const fore = merge([loft([[0.15, 0.002, 0.002], [0.145, 0.034, 0.032], [0.13, 0.043, 0.04], [0.06, 0.047, 0.042], [-0.03, 0.039, 0.035], [-0.12, 0.03, 0.025], [-0.15, 0.028, 0.022], [-0.155, 0.002, 0.002]], S >> 1)]);
+  const hand = (side) => { // palm faces the body (-x for the left hand, +x for the right); four fingers and a thumb
+    const parts = [loft([[0.03, 0.016, 0.026], [0.0, 0.019, 0.04], [-0.055, 0.017, 0.044], [-0.072, 0.013, 0.04], [-0.076, 0.002, 0.03]], S >> 1)];
+    if (hi) {
+      [[-0.03, 0.045], [-0.01, 0.054], [0.01, 0.052], [0.029, 0.043]].forEach(([z, l]) => { const f = cap(0.0085, l, 6).translate(0, -l / 2, 0).rotateZ(-side * 0.35).translate(0, -0.068, z); parts.push(f); });
+    } else parts.push(ell(0.014, 0.04, 0.038, 6, 4, -side * 0.006, -0.09, 0));
+    parts.push(cap(0.0105, 0.035, 6).translate(0, -0.02, 0).rotateX(0.7).rotateZ(-side * 0.5).translate(-side * 0.008, -0.01, 0.036));
+    return merge(parts);
+  };
+  const thigh = loft([[0.24, 0.002, 0.002], [0.235, 0.08, 0.085], [0.15, 0.09, 0.094], [0.02, 0.078, 0.082], [-0.14, 0.063, 0.066], [-0.22, 0.056, 0.058], [-0.23, 0.002, 0.002]], S);
+  const shin = loft([[0.22, 0.002, 0.002], [0.21, 0.056, 0.058], [0.12, 0.058, 0.064, -0.01], [0.03, 0.055, 0.06, -0.012], [-0.1, 0.043, 0.046, -0.004], [-0.2, 0.037, 0.04], [-0.21, 0.002, 0.002]], S);
+  const foot = (() => { // 地下足袋: ankle cuff and a long, flat-soled foot
+    const g = ell(0.046, 0.036, 0.125, S, S >> 1, 0, -0.005, 0.03), pa = g.attributes.position;
+    for (let k = 0; k < pa.count; k++) { let y = pa.getY(k); const z = pa.getZ(k); if (y < -0.025) y = -0.025; pa.setXYZ(k, pa.getX(k) * (1 - 0.25 * smooth(0.06, 0.15, z)), y - (z > 0.08 ? 0.006 : 0), z); }
+    g.computeVertexNormals();
+    return merge([g, loft([[0.1, 0.042, 0.045], [0.0, 0.044, 0.05, -0.02]], S >> 1).translate(0, 0, -0.01)]);
+  })();
+  const HS = hi ? [40, 30] : [16, 12];
+  const head = merge([headGeo(...HS),
+    ell(0.011, 0.026, 0.017, 8, 6, 0, 0, 0).rotateX(-0.25).translate(0, -0.012, 0.1), // nose
+    ell(0.013, 0.03, 0.019, 8, 6).translate(0.077, -0.005, -0.006), ell(0.013, 0.03, 0.019, 8, 6).translate(-0.077, -0.005, -0.006)]); // ears
+  const neck = loft([[-0.05, 0.044, 0.046, -0.01], [-0.17, 0.05, 0.05, -0.01]], S >> 1);
+  const face = merge([ // eyes and mouth
+    ell(0.012, 0.008, 0.006, 8, 6).translate(...onFace(0.33, 0.08, 0.93, -0.001).toArray()), ell(0.012, 0.008, 0.006, 8, 6).translate(...onFace(-0.33, 0.08, 0.93, -0.001).toArray()),
+    ell(0.019, 0.0035, 0.005, 8, 4).translate(...onFace(0, -0.58, 0.82, 0.0).toArray())]);
+  // short hair: the head shape, swollen above the hairline and shrunk inside below it; eyebrows belong to the hair mesh
+  const hair = merge([headGeo(HS[0], HS[1] >> 1 << 1, 1, (d, p) => { const line = d.z > 0 ? lerp(0.22, 0.52, smooth(0.2, 0.85, d.z)) : lerp(0.22, -0.6, smooth(0.15, 0.8, -d.z)); return p.multiplyScalar(lerp(0.96, 1.045, smooth(line - 0.05, line + 0.03, d.y))); }),
+    ell(0.024, 0.006, 0.008, 6, 4).rotateZ(-0.12).translate(...onFace(0.33, 0.24, 0.9, 0.003).toArray()), ell(0.024, 0.006, 0.008, 6, 4).rotateZ(0.12).translate(...onFace(-0.33, 0.24, 0.9, 0.003).toArray())]);
+  // hachimaki round the brow, knotted at the back with two tails
+  const bp = [], bo = []; const nbn = hi ? 40 : 16;
+  for (let k = 0; k <= nbn; k++) { const a = (k / nbn) * Math.PI * 2, y = lerp(0.36, 0.12, (1 - Math.cos(a)) / 2), d = V(Math.sin(a), y, Math.cos(a)).normalize(); bp.push(headPt(d.x, d.y, d.z).multiplyScalar(1.06)); bo.push(V(d.x, 0, d.z)); }
+  const band = merge([ribbon(bp, bo, 0.032), ell(0.022, 0.017, 0.014, 8, 6, 0, 0.02, -0.11), cap(0.008, 0.09, 4).scale(2.2, 1, 0.4).rotateZ(0.35).translate(0.02, -0.025, -0.112), cap(0.008, 0.08, 4).scale(2.2, 1, 0.4).rotateZ(-0.25).translate(-0.018, -0.02, -0.113)]);
+  return { coat, shirt, collar, hem, obi, pelvis, sleeve, fore, handL: hand(1), handR: hand(-1), thigh, shin, foot, head, neck, face, hair, band };
+}
+const GEO = { hi: buildBody(LOW ? 'lo' : 'hi'), lo: buildBody('lo') };
+const WEAVE = (() => { // fine cotton weave for clothing
+  const t = texSet(128, 128, (g, w, h) => {
+    g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { const o = ((x + y) >> 2) & 1, v = 200 + (Math.random() * 40 | 0); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + (o ? 0 : 1), y + (o ? 1 : 0), o ? 4 : 2, o ? 2 : 4); }
+  }, 1.2);
+  for (const k of ['map', 'normalMap']) t[k].repeat.set(14, 10);
+  return t;
+})();
 const MAT_P = {
-  cloth: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }),
-  skin: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }),
-  hair: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
-  tabi: new THREE.MeshStandardMaterial({ color: 0x1d1d22, roughness: 0.8 }),
+  cloth: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.9, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x777777), map: WEAVE.map, normalMap: WEAVE.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), side: THREE.DoubleSide }),
+  skin: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.52, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xc0503a) }),
+  hair: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
+  eye: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 }),
+  tabi: new THREE.MeshStandardMaterial({ color: 0x1d1d22, roughness: 0.75, map: WEAVE.map }),
 };
 const HAPPI = ['#1d3a7a', '#a8232a', '#efece2', '#d9a521', '#2b6338', '#56306f', '#c25a2a', '#1f2c44'];
 const PANTS = ['#1b2230', '#eeebe2', '#2a2a2a', '#36304a'];
 const CASUAL = ['#3c5a80', '#8a3a3a', '#d8d2c4', '#4f6a3a', '#6a5a8a', '#c09040', '#2f2f35', '#a07060', '#e6e3dc', '#55708a', '#8c6d55'];
 const PARTS = [
-  ['torso', 'torso', 'cloth', (R) => R.torso], ['obi', 'obi', 'cloth', (R) => R.obi], ['pelvis', 'pelvis', 'cloth', (R) => R.pelvis],
+  ['coat', 'coat', 'cloth', (R) => R.torso], ['shirt', 'shirt', 'cloth', (R) => R.torso], ['collar', 'collar', 'cloth', (R) => R.torso],
+  ['obi', 'obi', 'cloth', (R) => R.obi], ['hem', 'hem', 'cloth', (R) => R.pelvis], ['pelvis', 'pelvis', 'cloth', (R) => R.pelvis],
   ['sleeve', 'sleeveL', 'cloth', (R) => R.L.sleeve], ['sleeve', 'sleeveR', 'cloth', (R) => R.R.sleeve],
   ['fore', 'foreL', 'skin', (R) => R.L.fore], ['fore', 'foreR', 'skin', (R) => R.R.fore],
-  ['hand', 'handL', 'skin', (R) => R.L.hand], ['hand', 'handR', 'skin', (R) => R.R.hand],
+  ['handL', 'handL', 'skin', (R) => R.L.hand], ['handR', 'handR', 'skin', (R) => R.R.hand],
   ['thigh', 'thighL', 'cloth', (R) => R.LL.thigh], ['thigh', 'thighR', 'cloth', (R) => R.LR.thigh],
   ['shin', 'shinL', 'cloth', (R) => R.LL.shin], ['shin', 'shinR', 'cloth', (R) => R.LR.shin],
   ['foot', 'footL', 'tabi', (R) => R.LL.foot], ['foot', 'footR', 'tabi', (R) => R.LR.foot],
-  ['head', 'head', 'skin', (R) => R.head], ['hair', 'hair', 'hair', (R) => R.head], ['band', 'band', 'cloth', (R) => R.head],
+  ['head', 'head', 'skin', (R) => R.head], ['neck', 'neck', 'skin', (R) => R.head], ['face', 'face', 'eye', (R) => R.head],
+  ['hair', 'hair', 'hair', (R) => R.head], ['band', 'band', 'cloth', (R) => R.head],
 ];
 const SKINS = ['#e3b893', '#d9a982', '#eec7a4', '#c9946c'];
 class People {
-  constructor(n, { shadow = true, stride = 1 } = {}) {
+  constructor(n, { shadow = true, stride = 1, lod = shadow ? 'hi' : 'lo' } = {}) {
     this.n = n; this.stride = stride; this.frame = 0; this.first = true;
     this.group = new THREE.Group(); this.m = {};
     for (const [geo, key, mat] of PARTS) {
-      const im = new THREE.InstancedMesh(GEO_P[geo], MAT_P[mat], n);
+      const im = new THREE.InstancedMesh(GEO[lod][geo], MAT_P[mat], n);
       im.castShadow = shadow; im.receiveShadow = shadow; im.frustumCulled = false;
       if (mat !== 'tabi') for (let i = 0; i < n; i++) im.setColorAt(i, new THREE.Color(1, 1, 1));
       this.m[key] = im; this.group.add(im);
@@ -500,13 +604,15 @@ class People {
     for (let i = 0; i < n; i++) this.color(i, '#888', '#222');
     this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
   }
-  color(i, top, pants, { obi = null, band = '#f6f4ee', skin = pick(SKINS), hair = pick(['#141110', '#1c1712', '#141110', '#56524e']) } = {}) {
+  color(i, top, pants, { obi = null, band = '#f6f4ee', skin = pick(SKINS), hair = pick(['#141110', '#1c1712', '#141110', '#56524e']), shirt = null, collar = null, casual = false } = {}) {
     const c = (k, v) => this.m[k].setColorAt(i, new THREE.Color(v));
-    for (const k of ['torso', 'sleeveL', 'sleeveR']) c(k, top);
-    c('obi', obi || top);
+    const light = new THREE.Color(top).getHSL({}).l > 0.6;
+    for (const k of ['coat', 'hem', 'sleeveL', 'sleeveR']) c(k, top);
+    c('shirt', shirt || (casual ? top : '#ece8dc')); c('collar', collar || (casual ? top : light ? '#1e2430' : '#f1ede3'));
+    c('obi', obi || (casual ? pants : top));
     for (const k of ['pelvis', 'thighL', 'thighR', 'shinL', 'shinR']) c(k, pants);
-    for (const k of ['foreL', 'foreR', 'handL', 'handR', 'head']) c(k, skin);
-    c('hair', hair); c('band', band);
+    for (const k of ['foreL', 'foreR', 'handL', 'handR', 'head', 'neck']) c(k, skin);
+    c('hair', hair); c('band', band); c('face', '#1a120e');
     this.dirtyColor = true;
   }
   update() {
@@ -550,6 +656,10 @@ function pose(p) {
   R.L.sh.rotation.set(sLx, 0, sLz); R.R.sh.rotation.set(sRx, 0, sRz); R.L.el.rotation.x = eL; R.R.el.rotation.x = eR;
   R.LL.th.rotation.set(hLx, 0, hLz); R.LR.th.rotation.set(hRx, 0, hRz); R.LL.kn.rotation.x = kL; R.LR.kn.rotation.x = kR;
   R.head.rotation.x = p.pose === 'hold' ? -0.35 : p.pose === 'pull' ? -0.2 : 0; R.head.rotation.z = -(p.bend || 0) * 0.8;
+  const idle = p.pose === 'stand' || p.pose === 'clap' || p.pose === 'wave' || p.pose === 'sit' || p.pose === 'sitwave';
+  R.head.rotation.y = idle ? Math.sin(ph * 0.21 + p.s * 47) * 0.45 + Math.sin(ph * 0.53 + p.s * 13) * 0.15 : 0;
+  R.spine.rotation.x += Math.sin(ph * 0.6 + p.s * 9) * 0.018; // breathing
+  if (p.pose === 'stand') { const w = Math.sin(ph * 0.17 + p.s * 23); R.LL.th.rotation.z += w * 0.05; R.LR.th.rotation.z += w * 0.05; R.LL.kn.rotation.x += Math.max(0, w) * 0.12; R.LR.kn.rotation.x += Math.max(0, -w) * 0.12; R.hip.rotation.z = -w * 0.03; } else R.hip.rotation.z = 0;
 }
 function makeGohei() { // 御幣
   const g = new THREE.Group();
@@ -672,7 +782,8 @@ function crowdAlong(ppl, list) {
     const p = ppl.ps[i]; Object.assign(p, q);
     const r = Math.random(); p.base = r < 0.12 ? 'wave' : r < 0.25 ? 'clap' : 'stand'; p.pose = p.base; p.s = rand(0.9, 1.06);
     const happi = Math.random() < 0.3;
-    ppl.color(i, happi ? pick(HAPPI) : pick(CASUAL), pick(['#2a2a33', '#3a3a48', '#5a4a3a', '#20283a', '#4a4f5a']), { band: happi ? '#f6f4ee' : pick(['#141110', '#3a3a3a', '#d8d2c4']) });
+    const hair = pick(['#141110', '#1c1712', '#141110', '#56524e']);
+    ppl.color(i, happi ? pick(HAPPI) : pick(CASUAL), pick(['#2a2a33', '#3a3a48', '#5a4a3a', '#20283a', '#4a4f5a']), { hair, band: happi ? '#f6f4ee' : hair, casual: !happi });
   });
   for (let i = list.length; i < ppl.n; i++) ppl.ps[i].hidden = true;
 }
@@ -763,6 +874,49 @@ const Snd = {
     const g = this.ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
     o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + 0.35);
   },
+  echoBus() { // mountain echo for crowd voices and the conch
+    if (this.echo) return this.echo;
+    const ac = this.ac, d = ac.createDelay(1); d.delayTime.value = 0.34; const fb = ac.createGain(); fb.gain.value = 0.32; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+    const inp = ac.createGain(); inp.gain.value = 0.35; inp.connect(d); d.connect(lp).connect(fb).connect(d); lp.connect(this.master);
+    return (this.echo = inp);
+  },
+  voices(t0, dur, vol, n, F1, F2, { rise = 1.06, end = 0.92, lo = 95, hi = 200, spread = 0.09 } = {}) { // n men singing one vowel; F1/F2 = [start, end] formants
+    const ac = this.ac, out = ac.createGain(); out.gain.value = vol; out.connect(this.master); out.connect(this.echoBus());
+    const fm = (F, q, g) => { const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(F[0], t0); f.frequency.linearRampToValueAtTime(F[1] ?? F[0], t0 + dur * 0.8); const gg = ac.createGain(); gg.gain.value = g; f.connect(gg).connect(out); return f; };
+    const a = fm(F1, 4, 1.0), b = fm(F2, 6, 0.55), body = fm([F1[0] * 0.45, (F1[1] ?? F1[0]) * 0.45], 1.2, 0.35);
+    const lfo = ac.createOscillator(); lfo.frequency.value = 5.2; const lg = ac.createGain(); lg.gain.value = 3; lfo.connect(lg); lfo.start(t0); lfo.stop(t0 + dur + 0.4);
+    for (let k = 0; k < n; k++) {
+      const o = ac.createOscillator(), g = ac.createGain(), f0 = rand(lo, hi), st = t0 + rand(0, spread), d = dur * rand(0.85, 1.1);
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * 0.9, st); o.frequency.linearRampToValueAtTime(f0 * rise, st + d * 0.35); o.frequency.linearRampToValueAtTime(f0 * end, st + d);
+      lg.connect(o.frequency);
+      const pk = 0.5 / Math.sqrt(n); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(pk, st + 0.09); g.gain.setValueAtTime(pk * 0.85, st + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+      o.connect(g); g.connect(a); g.connect(b); g.connect(body); o.start(st); o.stop(st + d + 0.05);
+    }
+    const s = ac.createBufferSource(); s.buffer = this.nbuf; s.loop = true; const sg = ac.createGain(); // breath / shout noise
+    sg.gain.setValueAtTime(0.0001, t0); sg.gain.exponentialRampToValueAtTime(0.25, t0 + 0.08); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); s.connect(sg); sg.connect(a); sg.connect(b); s.start(t0); s.stop(t0 + dur + 0.05);
+  },
+  warcry(delay = 0, vol = 1) { // 「オーーッ！」 the whole crowd
+    if (!this.ok()) return; const t = this.ac.currentTime + delay;
+    this.voices(t, 1.5, 0.9 * vol, 18, [420, 520], [760, 880], { rise: 1.12 });
+    this.voices(t + 0.06, 1.3, 0.5 * vol, 10, [380, 470], [700, 820], { lo: 150, hi: 260, rise: 1.1 }); // higher voices, boys and women
+    this.noise(t, 1.4, 900, 0.05 * vol, 'bandpass', 0.6);
+  },
+  gasp(vol = 1) { // 落ちそう！ the crowd's rising 「オーッ…！」
+    if (!this.ok()) return; const t = this.ac.currentTime;
+    this.voices(t, 1.0, 0.75 * vol, 16, [400, 470], [740, 840], { rise: 1.25, end: 1.3, spread: 0.12 });
+    this.voices(t + 0.05, 0.9, 0.4 * vol, 8, [380, 450], [720, 800], { lo: 160, hi: 270, rise: 1.2, end: 1.25 });
+  },
+  sigh(vol = 1) { // 落ちた… the crowd's falling 「アーー…」
+    if (!this.ok()) return; const t = this.ac.currentTime + 0.15;
+    this.voices(t, 2.0, 0.85 * vol, 18, [780, 640], [1250, 1080], { rise: 1.05, end: 0.62, spread: 0.18 });
+    this.voices(t + 0.05, 1.8, 0.45 * vol, 8, [760, 620], [1300, 1100], { lo: 160, hi: 270, rise: 1.04, end: 0.65 });
+  },
+  kachidoki(delay = 0, vol = 1) { // 勝鬨「エイ、エイ、オーッ！」 (a leader calls, everyone answers)
+    if (!this.ok()) return; const t = this.ac.currentTime + delay;
+    for (const dt of [0, 0.62]) this.voices(t + dt, 0.36, 0.8 * vol, 6, [560, 330], [1750, 2250], { rise: 1.15, lo: 120, hi: 180, spread: 0.03 });
+    this.voices(t + 1.25, 1.7, 1.0 * vol, 20, [430, 520], [760, 880], { rise: 1.14 });
+    this.voices(t + 1.3, 1.5, 0.5 * vol, 10, [390, 470], [700, 820], { lo: 150, hi: 260 });
+  },
   hyoshigi() { // 拍子木: warning clack-clack
     if (!this.ok()) return; const t0 = this.ac.currentTime;
     for (const dt of [0, 0.11]) {
@@ -808,78 +962,100 @@ const Snd = {
 };
 
 
-// ================================================================ BGM: 祭囃子 (taiko, shinobue, horagai) + ambience
+// ================================================================ BGM: crowd, taiko and conch (no melody) + ambience
 // 16th-note step sequencer scheduled ahead on the audio clock. Melody in the yo scale (D E G A B).
-const MELODY = (() => {
-  const m = {};
-  const A = [[0, 81, 4], [4, 83, 2], [6, 81, 2], [8, 79, 4], [12, 76, 4], [16, 79, 2], [18, 81, 2], [20, 83, 4], [24, 86, 6], [30, 83, 2],
-    [32, 81, 4], [36, 79, 2], [38, 76, 2], [40, 74, 4], [44, 76, 4], [48, 79, 3], [51, 81, 1], [52, 79, 2], [54, 76, 2], [56, 74, 8]];
-  const B = [[64, 86, 2], [66, 88, 2], [68, 86, 2], [70, 83, 2], [72, 81, 4], [76, 83, 4], [80, 86, 3], [83, 88, 1], [84, 86, 2], [86, 83, 2], [88, 81, 8],
-    [96, 79, 2], [98, 81, 2], [100, 83, 2], [102, 81, 2], [104, 79, 4], [108, 76, 4], [112, 79, 2], [114, 76, 2], [116, 74, 4], [120, 74, 8]];
-  for (const [st, n, l] of [...A, ...B]) m[st] = [n, l];
-  return m;
-})();
-const MOODS = {
-  title: { bpm: 84, level: 2, crowd: 0.05, river: 0, wind: 0.01 },
-  intro: { bpm: 80, level: 1, crowd: 0.07, river: 0, wind: 0.01 },
-  yamadashi: { bpm: 104, level: 2, crowd: 0.09, river: 0, wind: 0.01 },
-  wait: { bpm: 72, level: 1, crowd: 0.12, river: 0, wind: 0.015 },
-  slide: { bpm: 156, level: 3, crowd: 0.2, river: 0, wind: 0.05 },
-  kawagoshi: { bpm: 112, level: 2, crowd: 0.08, river: 0.14, wind: 0.01 },
-  tate: { bpm: 88, level: 2, crowd: 0.08, river: 0, wind: 0.02 },
-  finale: { bpm: 128, level: 3, crowd: 0.22, river: 0, wind: 0.05 },
-  fallen: { bpm: 66, level: 0, crowd: 0.14, river: 0, wind: 0.01 },
-  result: { bpm: 92, level: 2, crowd: 0.1, river: 0, wind: 0.01 },
+// The BGM is the festival itself: a crowd roar that rises with the danger, sparse taiko, and conch calls
+// sounding from different directions, with no melody.
+const MOODS = { // crowd: base excitement 0..1, drum: 0 none / 1 sparse / 2 driving / 3 frantic, tempo: drum speed
+  title: { crowd: 0.3, drum: 1, tempo: 0.9, river: 0, wind: 0.01 },
+  intro: { crowd: 0.25, drum: 1, tempo: 0.85, river: 0, wind: 0.01 },
+  yamadashi: { crowd: 0.42, drum: 2, tempo: 1, river: 0, wind: 0.01 },
+  wait: { crowd: 0.5, drum: 1, tempo: 0.75, river: 0, wind: 0.015 },
+  slide: { crowd: 0.95, drum: 3, tempo: 1.5, river: 0, wind: 0.05 },
+  kawagoshi: { crowd: 0.5, drum: 2, tempo: 1.1, river: 0.14, wind: 0.01 },
+  tate: { crowd: 0.4, drum: 1, tempo: 0.9, river: 0, wind: 0.02 },
+  finale: { crowd: 1, drum: 3, tempo: 1.3, river: 0, wind: 0.05 },
+  fallen: { crowd: 0.18, drum: 0, tempo: 0.7, river: 0, wind: 0.01 },
+  result: { crowd: 0.6, drum: 2, tempo: 1, river: 0, wind: 0.01 },
 };
+const DRUM_PAT = { 1: [0.9, 0.45, 1.35], 2: [0.42, 0.18, 0.18, 0.42, 0.66], 3: [0.26, 0.13, 0.13, 0.26, 0.13, 0.13, 0.13, 0.39] };
 const Music = {
-  timer: null, next: 0, step: 0, bus: null, amb: null, mood: MOODS.title, bpm: 84, level: 2, wind: 0, extraWind: 0,
+  timer: null, bus: null, amb: null, crowd: null, mood: MOODS.title, moodName: 'title', extraWind: 0, danger: 0, boost: 0,
+  drumT: 0, beat: 0, nextHorn: 0, lastCrowd: 0,
   start() {
     const ac = Snd.ac; if (!ac || this.timer) return;
     this.bus = ac.createGain(); this.bus.gain.value = 0.5; this.bus.connect(Snd.master);
-    // ambience beds (looping filtered noise)
     const bed = (type, f, q) => {
       const src = ac.createBufferSource(); src.buffer = Snd.nbuf; src.loop = true;
       const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
       const g = ac.createGain(); g.gain.value = 0; src.connect(fl).connect(g).connect(Snd.master); src.start(); return g;
     };
-    this.amb = { crowd: bed('bandpass', 650, 0.6), crowd2: bed('bandpass', 1500, 1.2), river: bed('lowpass', 520, 0.7), wind: bed('bandpass', 380, 0.4) };
-    this.next = ac.currentTime + 0.1;
+    this.amb = { river: bed('lowpass', 520, 0.7), wind: bed('bandpass', 380, 0.4) };
+    this.startCrowd();
+    this.drumT = ac.currentTime + 0.3; this.nextHorn = ac.currentTime + 6;
     this.timer = setInterval(() => this.pump(), 40);
-    this.set(this.moodName || 'title');
+    this.set(this.moodName);
   },
-  set(name) {
-    this.moodName = name; const m = MOODS[name]; if (!m) return; this.mood = m; this.level = m.level;
-    if (this.timer) this.bpmTarget = m.bpm; else this.bpm = m.bpm;
+  startCrowd() { // many men's voices through vowel formants, plus the hiss of a crowd
+    const ac = Snd.ac, out = ac.createGain(); out.gain.value = 0; out.connect(Snd.master); out.connect(Snd.echoBus());
+    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; n.loop = true;
+    const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 800; nf.Q.value = 0.8;
+    const ng = ac.createGain(); ng.gain.value = 0.45; n.connect(nf).connect(ng).connect(out); n.start();
+    const f1 = ac.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 760; f1.Q.value = 4;
+    const f2 = ac.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1180; f2.Q.value = 5;
+    const vg = ac.createGain(); vg.gain.value = 1.6; f1.connect(vg); f2.connect(vg); vg.connect(out);
+    this.vg = vg;
+    const voices = [];
+    for (let i = 0; i < 16; i++) {
+      const base = 115 + Math.random() * 190, o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = base;
+      const lfo = ac.createOscillator(); lfo.frequency.value = 3 + Math.random() * 4; const lg = ac.createGain(); lg.gain.value = base * 0.03;
+      lfo.connect(lg).connect(o.frequency);
+      const g = ac.createGain(); g.gain.value = 0; o.connect(g); g.connect(f1); g.connect(f2); o.start(); lfo.start();
+      voices.push({ o, g, base });
+    }
+    this.crowd = { out, nf, f1, f2, voices };
   },
-  duck(sec = 3) { if (!this.bus) return; const t = Snd.ac.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0.18, t, 0.15); this.bus.gain.setTargetAtTime(0.5, t + sec, 0.6); },
+  set(name) { const m = MOODS[name]; if (!m) return; this.moodName = name; this.mood = m; },
+  swell(amt) { this.boost = Math.max(this.boost, amt); this.lastCrowd = 0; }, // a momentary 「ワーッ」
+  duck(sec = 3) { if (!this.bus) return; const t = Snd.ac.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0.25, t, 0.15); this.bus.gain.setTargetAtTime(0.5, t + sec, 0.6); },
   pump() {
     const ac = Snd.ac; if (!ac || ac.state !== 'running') return;
-    if (this.bpmTarget) this.bpm = lerp(this.bpm, this.bpmTarget, 0.08);
-    const spb = 60 / this.bpm / 4;
-    while (this.next < ac.currentTime + 0.18) { this.play(this.step, this.next, spb); this.next += spb; this.step = (this.step + 1) % 128; }
-    const t = ac.currentTime, m = this.mood, sw = 0.75 + 0.5 * vnoise(t * 0.4, 7);
-    this.amb.crowd.gain.setTargetAtTime(m.crowd * sw, t, 0.4);
-    this.amb.crowd2.gain.setTargetAtTime(m.crowd * 0.4 * (0.6 + 0.8 * vnoise(t * 0.9, 3)), t, 0.3);
+    const t = ac.currentTime, m = this.mood;
+    // taiko: a pattern of gaps, never a tune
+    while (m.drum > 0 && this.drumT < t + 0.15) {
+      const pat = DRUM_PAT[m.drum], gap = pat[this.beat % pat.length] / m.tempo;
+      const accent = this.beat % pat.length === 0;
+      this.odaiko(Math.max(this.drumT, t), accent ? 0.9 : 0.55);
+      if (m.drum >= 2 && !accent && Math.random() < 0.5) this.kara(Math.max(this.drumT, t) + gap * 0.5, 0.6);
+      if (m.drum >= 3 && Math.random() < 0.6) this.shime(Math.max(this.drumT, t) + gap * 0.5, 0.45);
+      this.drumT += gap; this.beat++;
+    }
+    if (m.drum === 0) this.drumT = Math.max(this.drumT, t);
+    // conch calls from somewhere along the route
+    if (t > this.nextHorn) { this.nextHorn = t + rand(14, 26); this.horn(rand(0.35, 0.9), rand(-0.9, 0.9)); }
+    // the crowd: louder and higher as the rider gets into trouble; near a fall the 「ワー」 turns into 「オー」
+    const c = this.crowd;
+    if (t - this.lastCrowd >= 0.15) {
+      const dt = Math.min(0.5, t - this.lastCrowd); this.lastCrowd = t;
+      this.boost = Math.max(0, this.boost - dt * 0.35);
+      const L = clamp(Math.max(m.crowd, this.boost, m.crowd * 0.5 + this.danger * 0.95), 0, 1), o = clamp(this.danger * 1.3, 0, 1);
+      c.out.gain.setTargetAtTime(0.03 + Math.pow(L, 1.3) * 0.55, t, 0.35);
+      c.nf.frequency.setTargetAtTime(700 + L * 700, t, 0.4);
+      this.vg.gain.setTargetAtTime(1.6 + o * 0.8, t, 0.3); c.f1.frequency.setTargetAtTime(lerp(760, 450, o), t, 0.3); c.f2.frequency.setTargetAtTime(lerp(1180, 800, o), t, 0.3);
+      for (const v of c.voices) {
+        if (Math.random() < 0.25 + L * 0.4) { const on = Math.random() < 0.3 + L * 0.65; v.g.gain.setTargetAtTime(on ? 0.05 + Math.random() * 0.1 : 0.004, t, 0.15 + Math.random() * 0.3); }
+        v.o.frequency.setTargetAtTime(v.base * (1 + L * 0.35 + o * 0.15) * (0.94 + Math.random() * 0.12), t, 0.3);
+      }
+    }
     this.amb.river.gain.setTargetAtTime(m.river * (0.85 + 0.3 * vnoise(t * 0.6, 1)), t, 0.4);
     this.amb.wind.gain.setTargetAtTime((m.wind + this.extraWind) * (0.6 + 0.8 * vnoise(t * 0.3, 5)), t, 0.5);
   },
-  play(s, t, spb) {
-    const lv = this.level, b = s % 16;
-    if (lv < 0) return;
-    // 大太鼓
-    if (b === 0 || b === 8 || (lv >= 3 && (b === 6 || b === 11))) this.odaiko(t, b === 0 ? 1 : 0.72);
-    if (lv === 0) { if (s === 0) this.horagai(t, 3.2, 0.55); return; }
-    // 締太鼓 (with a roll at the end of every 4 bars)
-    if (b % 4 === 2 || (lv >= 2 && b % 8 === 7)) this.shime(t, 0.55);
-    if (lv >= 3 && b % 2 === 1) this.shime(t, 0.25);
-    if (s % 64 >= 58 && s % 64 < 63) this.shime(t, 0.35 + (s % 64 - 58) * 0.1);
-    // 太鼓の縁打ち (カッ)
-    if (b % 4 === 0 || (lv >= 2 && b % 4 === 2 && s % 32 >= 16)) this.kara(t, b % 8 === 0 ? 1 : 0.6);
-    // 法螺貝: closes every 8-bar phrase (the flute rests there)
-    if (s === 112) this.horagai(t, 16 * spb, lv >= 3 ? 1 : 0.8);
-    if (lv >= 3 && s === 48) this.horagai(t, 8 * spb, 0.6, true);
-    // 篠笛
-    if (lv >= 2 && s < 112) { const n = MELODY[s]; if (n) this.fue(t, n[0], n[1] * spb); }
+  horn(vol, pan, calls = Math.random() < 0.5 ? [0.55, 0.55, 1.7] : [0.8, 1.9]) { // 「ブォ〜、ブォ〜、ブォオオ〜」, muffled with distance
+    const ac = Snd.ac, lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500 + vol * 1500;
+    let dest = lp;
+    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; lp.connect(p).connect(Snd.master); } else lp.connect(Snd.master);
+    let t = ac.currentTime + 0.05;
+    for (const d of calls) { this.horagai(t, d, vol, d < 1, dest); t += d + 0.3; }
   },
   odaiko(t, v) {
     const ac = Snd.ac, o = ac.createOscillator(), g = ac.createGain();
@@ -908,7 +1084,7 @@ const Music = {
     const ng = ac.createGain(); ng.gain.setValueAtTime(0.12 * v, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
     n.connect(f).connect(ng).connect(this.bus); n.start(t, Math.random()); n.stop(t + 0.04);
   },
-  horagai(t, dur, v = 1, short = false) { // 法螺貝: brassy conch call, fundamental -> overblown octave -> falling tail
+  horagai(t, dur, v = 1, short = false, dest = null) { // 法螺貝: brassy conch call, fundamental -> overblown octave -> falling tail
     const ac = Snd.ac, f0 = 174.6, d = Math.max(1.2, dur);
     const freq = (o, mul) => {
       const p = o.frequency;
@@ -930,29 +1106,13 @@ const Music = {
     const fm = ac.createBiquadFilter(); fm.type = 'peaking'; fm.frequency.value = 700; fm.Q.value = 1.2; fm.gain.value = 8;
     const g = ac.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * v, t + 0.3); g.gain.setValueAtTime(0.13 * v, t + d * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
-    mix.connect(lp).connect(fm).connect(g).connect(this.bus);
+    mix.connect(lp).connect(fm).connect(g).connect(dest || this.bus); if (dest) g.connect(Snd.echoBus());
     const n = ac.createBufferSource(); n.buffer = Snd.nbuf; n.loop = true; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.8;
     const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.025 * v, t + 0.15); ng.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
-    n.connect(nf).connect(ng).connect(this.bus);
+    n.connect(nf).connect(ng).connect(dest || this.bus);
     for (const x of [o1, o2, lfo, n]) { x.start(t); x.stop(t + d + 0.35); }
   },
-  blast(dur = 2.4, v = 1) { if (this.bus && Snd.ac.state === 'running') this.horagai(Snd.ac.currentTime + 0.05, dur, v); },
-  fue(t, midi, dur) { // 篠笛: breathy sine with scoop and delayed vibrato
-    const ac = Snd.ac, hz = 440 * Math.pow(2, (midi - 69) / 12), d = Math.max(0.12, dur * 0.95);
-    const o = ac.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(hz * 0.94, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.05);
-    const o2 = ac.createOscillator(); o2.type = 'triangle'; o2.frequency.setValueAtTime(hz * 2, t);
-    const lfo = ac.createOscillator(); lfo.frequency.value = 5.6; const lg = ac.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(hz * 0.012, t + Math.min(0.3, d));
-    lfo.connect(lg).connect(o.frequency);
-    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.085, t + 0.04); g.gain.setValueAtTime(0.075, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.08);
-    const g2 = ac.createGain(); g2.gain.value = 0.08;
-    o.connect(g); o2.connect(g2).connect(g); g.connect(this.bus);
-    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = hz * 2; nf.Q.value = 3;
-    const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.02, t + 0.03); ng.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    n.connect(nf).connect(ng).connect(this.bus);
-    for (const x of [o, o2, lfo]) { x.start(t); x.stop(t + d + 0.1); }
-    n.start(t, Math.random()); n.stop(t + d + 0.1);
-  },
+  blast(dur = 2.4, v = 1.3, delay = 0) { if (this.bus && Snd.ok()) this.horagai(Snd.ac.currentTime + 0.05 + delay, dur, v, false, Snd.master); },
 };
 
 // ================================================================ input
@@ -1056,13 +1216,16 @@ class Rider {
       j.done = true;
       this.bv += j.dir * j.str * (g ? 0.2 : 1); this.shake = 0.12 + 0.18 * j.str;
       if (g) { this.saved++; popText('耐えた！', '#a6f0a0', 36, 0.42); } else { this.hit++; popText('うわっ！', '#ffb08a', 40, 0.42); }
-      Snd.rumble(0.25 + j.str * 0.1); Snd.creak(); if (this.onJolt) this.onJolt(j);
+      Snd.rumble(0.25 + j.str * 0.1); Snd.creak(); Music.swell(0.55 + j.str * 0.15); if (this.onJolt) this.onJolt(j);
     }
     if (!g && Math.abs(this.b) < 0.55) { // 見栄: waving the 御幣
       this.mie += dt * 6 * (env.cheer ?? 1);
       this.swT = (this.swT || 0) - dt; if (this.swT <= 0) { this.swT = 0.45; Snd.swish(); }
-      if (this.mie >= this.mieStep + 40) { this.mieStep += 40; popText('見栄！', '#ffd34d', 28, 0.5); Snd.ooh(0.8); }
+      if (this.mie >= this.mieStep + 40) { this.mieStep += 40; popText('見栄！', '#ffd34d', 28, 0.5); Snd.ooh(0.8); Music.swell(0.8); }
     }
+    this.gaspT = (this.gaspT || 0) - dt;
+    if (Math.abs(this.b) > 0.72 && !this.wasEdge && this.gaspT <= 0) { this.gaspT = 2.2; Snd.gasp(0.7 + Math.abs(this.b) * 0.4); }
+    this.wasEdge = Math.abs(this.b) > 0.6;
     this.shake *= Math.exp(-5 * dt);
     if (Math.abs(this.b) >= 1) { this.b = Math.sign(this.b); this.fallen = true; }
   }
@@ -1083,11 +1246,11 @@ class Stage {
       <div class="ctl">${CTL_COMMON.join('<br>')}${d.extra ? '<br>' + d.extra : ''}</div>
       <div class="row"><button data-act="go">乗り込む</button></div>`, { go: () => this.begin() });
   }
-  begin() { if (this.phase !== 'intro') return; hideCard(); this.phase = 'play'; this.pt = 0; Snd.rappa(); Music.set(this.mood || 'yamadashi'); this.start(); }
+  begin() { if (this.phase !== 'intro') return; hideCard(); this.phase = 'play'; this.pt = 0; Music.blast(1.9); Snd.warcry(1.7); Music.swell(0.8); Music.set(this.mood || 'yamadashi'); this.start(); }
   finish() {
     if (this.phase !== 'play') return;
     this.phase = 'result'; input.mode = 'A';
-    if (!this.R.fallen) Music.set('result');
+    if (!this.R.fallen) { Music.set('result'); Snd.kachidoki(0.6); }
     const r = this.result(); r.score = Math.round(clamp(r.score, 0, 1000));
     game.results.push({ title: this.info().title, score: r.score, ok: !this.R.fallen });
     setTimeout(() => {
@@ -1099,7 +1262,7 @@ class Stage {
   update(dt) { this.t += dt; if (this.phase === 'play') this.pt += dt; this.tick(dt); }
   dispose() {
     if (!this.scene) return;
-    const keepGeo = new Set([...Object.values(GEO_P), TREE.fir, TREE.trunk, TREE.leaf, TREE.ltrunk, GRASS_GEO]);
+    const keepGeo = new Set([...Object.values(GEO.hi), ...Object.values(GEO.lo), TREE.fir, TREE.trunk, TREE.leaf, TREE.ltrunk, GRASS_GEO]);
     const keepMat = new Set([SKY_MAT, GRASS_MAT, ...Object.values(MAT_P), ...Object.values(TREE_MAT), ROPE_MAT, WIRE_MAT, POST_MAT, LINE_MAT, SAKURA_MAT]);
     this.scene.traverse((o) => {
       if (o.geometry && !keepGeo.has(o.geometry)) o.geometry.dispose();
@@ -1159,7 +1322,7 @@ class Stage {
     const o = this.rg.localToWorld(V()), sd = this.rg.localToWorld(V(-Math.sign(this.R.b || 1), 0, 0)).sub(o).normalize();
     const vel = this.velocity().multiplyScalar(0.7).addScaledVector(sd, rand(3, 4.5)).add(V(0, rand(2.5, 4), 0));
     this.fallBody = this.spawnFallen(w, vel, '#b3242a', '#f2efe6');
-    Snd.scream(); Snd.ooh(1.4); Music.set('fallen'); popText('振り落とされた！', '#ff8a7a', 50);
+    Snd.scream(); Snd.sigh(1.1); Music.set('fallen'); popText('振り落とされた！', '#ff8a7a', 50);
   }
   spawnFallen(w, vel, top, pants) {
     const i = this.fallData.length, f = this.fallenP.ps[i]; if (!f) return null;
@@ -1172,7 +1335,7 @@ class Stage {
     const w = this.rg.localToWorld(V(p.x, p.y + 0.7, p.z)), o = this.rg.localToWorld(V());
     const sd = this.rg.localToWorld(V(pick([-1, 1]), 0, 0)).sub(o).normalize();
     this.spawnFallen(w, this.velocity().multiplyScalar(0.6).addScaledVector(sd, rand(2.5, 4)).add(V(0, rand(2, 3.5), 0)), '#efece2', '#1b2230');
-    popText('仲間が落ちた！', '#ffc0a0', 30, 0.3); Snd.cheer(0.6);
+    popText('仲間が落ちた！', '#ffc0a0', 30, 0.3); Snd.sigh(0.5);
   }
   fallTick(dt) {
     if (!this.fallenP) return;
@@ -1332,7 +1495,7 @@ class Yamadashi extends Stage {
     const play = this.phase === 'play';
     if (play && !this.done && !this.R.fallen) {
       this.pullT -= dt;
-      if (this.pullT <= 0) { this.pullT = 1.15; this.beats++; Snd.drum(1); Snd.shout(0.8); this.vel += 2.3; this.cheer = 0.45; this.R.bv += rand(-0.22, 0.22); if (this.beats % 8 === 0) this.sing(); }
+      if (this.pullT <= 0) { this.pullT = 1.15; this.beats++; Snd.drum(1); Snd.shout(0.8); Music.swell(0.6); this.vel += 2.3; this.cheer = 0.45; this.R.bv += rand(-0.22, 0.22); if (this.beats % 8 === 0) this.sing(); }
     }
     this.vel *= Math.exp(-0.6 * dt); this.dist += this.vel * dt;
     this.convoy.position.z = this.dist; this.convoy.updateMatrixWorld(true);
@@ -1435,7 +1598,7 @@ class Kiotoshi extends Stage {
       this.heaveT -= dt;
       if (play && this.heaveT <= 0 && this.heaves < 8) { this.heaveT = 0.95; this.heaves++; this.sT += 0.86; Snd.shout(0.9); Snd.creak(); this.cheer = 0.35; for (let i = 0; i < 8; i++) this.fx.spawn(rand(-1, 1), this.H + 0.2, this.s + 8, rand(-1, 1), rand(0.5, 1.5), rand(0, 2), 1.2, '#b09474', 3, 1); }
       this.s = damp(this.s, this.sT, 7, dt);
-      if (this.s >= -0.02) { this.s = 0; this.sub = 'slide'; this.v = 1.5; Snd.cheer(1.5); Snd.rumble(0.5); popText('木落し！', '#ffd34d', 56); Music.set('slide'); Music.blast(2.2); this.slideStart = this.pt; this.scheduleSlide(); }
+      if (this.s >= -0.02) { this.s = 0; this.sub = 'slide'; this.v = 1.5; Snd.cheer(1.5); Snd.rumble(0.5); popText('木落し！', '#ffd34d', 56); Music.set('slide'); Music.blast(2.2); Snd.warcry(0.2, 1.2); Music.swell(1); this.slideStart = this.pt; this.scheduleSlide(); }
     } else if (this.sub === 'slide') {
       const onSlope = this.s < this.L;
       if (onSlope) this.v = Math.min(this.v + (this.a > 30 * DEG ? 3.0 : 2.4) * dt, 17); else this.v = Math.max(0, this.v - 7 * dt);
@@ -1541,7 +1704,7 @@ class Kawagoshi extends Stage {
       this.pullT -= dt;
       if (this.pullT <= 0) { this.pullT = 0.55; this.pulls++; this.vz += 0.5; if (this.pulls % 2 === 0) { Snd.shout(0.7); this.cheer = 0.3; } }
       const front = this.z + len / 2, back = this.z - len / 2;
-      if (!this.enterSched && front > -2 && this.vz > 0.2) { const tt = (2 - front) / this.vz; if (tt < 1.2) { this.enterSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.9, '入水！'); } }
+      if (!this.enterSched && front > -2 && this.vz > 0.2) { const tt = (2 - front) / this.vz; if (tt < 1.2) { this.enterSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.9, '入水！'); Snd.warcry(Math.max(0, tt - 0.4), 1.1); } }
       if (!this.exitSched && front > 21 && this.vz > 0.2) { const tt = (25 - front) / this.vz; if (tt < 1.2) { this.exitSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.8, '岸に乗り上げる'); } }
       if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.5, 2.6); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
       if (w > 0.3) { this.coldT -= dt; if (this.coldT <= 0) { this.coldT = rand(2.5, 4); R.stam = Math.max(0, R.stam - 0.12); popText('冷たっ！', '#bfe6ff', 30, 0.55); Snd.splash(); const p = this.playerWorld(); for (let i = 0; i < 30; i++) this.fx.spawn(p.x + rand(-1, 1), p.y - 0.8, p.z + rand(-1, 1), rand(-2, 2), rand(2, 5), rand(-2, 2), 1.1, '#eaf7ff', 9.8, 0.4); } }
@@ -1670,7 +1833,7 @@ class Tatemashira extends Stage {
         if (this.winding && Math.random() < dt * 5) Snd.creak();
         this.th = Math.min(90, this.th + this.rate * dt);
         if (this.winding) this.sway += dt * 0.4 * (0.5 + this.th / 90);
-        if (this.th >= 90) { this.rate = 0; this.sway += 1.5; Snd.cheer(2); Snd.rappa(); Snd.kiyari(); popText('建御柱、成る！ 御幣を振れ！', '#ffd34d', 46); Music.set('finale'); Music.blast(3); }
+        if (this.th >= 90) { this.rate = 0; this.sway += 1.5; Snd.cheer(2); Snd.rappa(); Snd.kiyari(); popText('建御柱、成る！ 御幣を振れ！', '#ffd34d', 46); Music.set('finale'); Music.blast(3); Snd.warcry(1.2, 1.3); Music.swell(1); }
       } else { finale = true; this.doneT += dt; if (this.doneT > 6) { this.done = true; this.finish(); } }
     }
     this.sway *= Math.exp(-(this.th >= 90 ? 0.6 : 0.3) * dt);
@@ -1760,6 +1923,7 @@ function frame(now) {
     const vis = cur.visual ? cur.visual() : { danger: 0, fatigue: 0 };
     GRADE.uniforms.danger.value = damp(GRADE.uniforms.danger.value, vis.danger, 6, dt);
     GRADE.uniforms.fatigue.value = damp(GRADE.uniforms.fatigue.value, vis.fatigue, 4, dt);
+    Music.danger = vis.danger;
     renderPass.scene = cur.scene; if (gtao) gtao.scene = cur.scene;
     composer.render(dt);
     hc.setTransform(HD, 0, 0, HD, 0, 0); hc.clearRect(0, 0, VW, VH);
@@ -1774,5 +1938,5 @@ if (qs.get('shrine') === 'shimo') game.shrine = 'shimo';
 document.getElementById('loading').remove();
 if (qs.get('stage')) { game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); }
 else showTitle();
-window.__g = { Music,  game, get cur() { return cur; }, input };
+window.__g = { Music, Snd, camera,  game, get cur() { return cur; }, input };
 requestAnimationFrame(frame);
