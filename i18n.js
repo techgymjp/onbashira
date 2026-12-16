@@ -9,7 +9,7 @@ export const LANGS = [
 const RTL = new Set(['ar', 'ur']);
 
 export const JA = {
-  doc_title: '御柱祭 3D ～ヨイサ！天下の大祭～',
+  doc_title: '御柱祭3D｜おんばしら・木落しを体験する諏訪の祭りゲーム',
   doc_desc: '諏訪大社の御柱祭を3Dで体験するブラウザゲーム。山出し・木落し・川越し・建御柱に挑戦しよう。',
   loading: '読み込み中…',
   mute_on: '音 ON', mute_off: '音 OFF', mute_label: '音のオン・オフ',
