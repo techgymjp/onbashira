@@ -327,10 +327,10 @@ function puff(r, detail = 2) { // foliage blob with soft, rounded normals and le
   return s;
 }
 const TREE = (() => {
-  const fir = [], layers = 11;
+  const fir = [], layers = LOW ? 7 : 11; // phones: fewer, coarser whorls
   for (let i = 0; i < layers; i++) { // 樅・杉: drooping, jagged whorls
     const t = i / (layers - 1), r = lerp(2.5, 0.35, Math.pow(t, 0.9)), h = lerp(2.4, 1.3, t), y = lerp(2.6, 11.2, t);
-    const c = new THREE.ConeGeometry(r, h, 18, 2, true); c.translate(0, y, 0);
+    const c = new THREE.ConeGeometry(r, h, LOW ? 9 : 18, LOW ? 1 : 2, true); c.translate(0, y, 0);
     const uv = c.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * Math.max(2, Math.round(r * 2.4)));
     const pa = c.attributes.position;
     for (let k = 0; k < pa.count; k++) {
@@ -345,8 +345,9 @@ const TREE = (() => {
   }
   const trunk = new THREE.CylinderGeometry(0.16, 0.34, 11, 7).translate(0, 5.5, 0);
   const leaf = [];
-  for (let i = 0; i < 9; i++) { // 広葉樹 (spring foliage)
-    const s = puff(rand(1.3, 2.2)), a = (i / 9) * 6.28;
+  const NL = LOW ? 5 : 9;
+  for (let i = 0; i < NL; i++) { // 広葉樹 (spring foliage)
+    const s = puff(rand(1.3, 2.2) * (LOW ? 1.2 : 1), LOW ? 1 : 2), a = (i / NL) * 6.28;
     s.translate(Math.cos(a) * rand(0.6, 1.8), rand(4.2, 7.2), Math.sin(a) * rand(0.6, 1.8));
     leaf.push(s);
   }
@@ -399,6 +400,7 @@ function grassField(scene, ground, x0, x1, z0, z1, n, ok = () => true) {
 }
 function forest(scene, fir, broad = []) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V(), p = V(), c = new THREE.Color(), e = new THREE.Euler();
+  if (LOW) { const thin = (l) => l.filter((q, i) => Math.abs(q[0]) < 90 || hash(i * 7.7 + 3) < 0.4); fir = thin(fir); broad = thin(broad); } // phones: keep the trees near the course, 40% of the far ones
   const put = (geo, mat, list, colorFn) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -407,7 +409,7 @@ function forest(scene, fir, broad = []) {
       s.set(sc * (0.85 + hash(i * 2.3) * 0.3), sc, sc * (0.85 + hash(i * 4.1) * 0.3)); p.set(x, y - 0.3, z); m.compose(p, q, s);
       im.setMatrixAt(i, m); if (colorFn) im.setColorAt(i, colorFn(c, i));
     });
-    im.castShadow = true; im.receiveShadow = true; scene.add(im);
+    im.castShadow = !LOW; im.receiveShadow = true; scene.add(im);
   };
   put(TREE.fir, TREE_MAT.fir, fir, (c, i) => c.setHSL(0.29 + hash(i) * 0.06, 0.42 + hash(i * 2) * 0.15, 0.13 + hash(i * 7) * 0.07));
   put(TREE.trunk, TREE_MAT.trunk, fir);
@@ -415,6 +417,7 @@ function forest(scene, fir, broad = []) {
   put(TREE.ltrunk, TREE_MAT.trunk, broad);
 }
 function terrainMesh(scene, x0, x1, z0, z1, nx, nz, fy, mat) {
+  if (LOW) { nx = Math.ceil(nx * 0.55); nz = Math.ceil(nz * 0.55); } // phones: coarser far terrain
   const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz); g.rotateX(-Math.PI / 2);
   const pa = g.attributes.position;
   for (let i = 0; i < pa.count; i++) { const x = pa.getX(i) + (x0 + x1) / 2, z = pa.getZ(i) + (z0 + z1) / 2; pa.setXYZ(i, x, fy(x, z), z); }
@@ -432,7 +435,7 @@ function stripMesh(scene, width, z0, z1, nz, fy, mat, cx = 0) {
   const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; scene.add(mesh); return mesh;
 }
 function farRidge(scene, cx, cz, r0 = 650) { // distant mountains with forest / rock / snow bands
-  const size = 6000, n = 300, haze = new THREE.Color('#a7b9cb');
+  const size = 6000, n = LOW ? 150 : 300, haze = new THREE.Color('#a7b9cb');
   const g = new THREE.PlaneGeometry(size, size, n, n); g.rotateX(-Math.PI / 2);
   const pa = g.attributes.position, cols = [];
   const cFor = new THREE.Color('#33462c'), cRock = new THREE.Color('#6d6a66'), cSnow = new THREE.Color('#eef2f6'), c = new THREE.Color();
@@ -531,7 +534,7 @@ function headGeo(ws, hs, scale = 1, map = null) {
 }
 const onFace = (x, y, z, out = 0) => { const d = V(x, y, z).normalize(), p = headPt(d.x, d.y, d.z); return p.addScaledVector(d, out); };
 function buildBody(lod) {
-  const hi = lod === 'hi', S = hi ? 24 : 12, merge = mergeGeos;
+  const hi = lod === 'hi', S = hi ? 24 : lod === 'xlo' ? 6 : 12, merge = mergeGeos; // xlo: distant crowd on phones
   // torso: chest, waist, shoulders. The happi coat opens at the front in a V over a white undershirt.
   const T = [[-0.31, 0.158, 0.112], [-0.2, 0.162, 0.115], [-0.06, 0.172, 0.124, 0.006], [0.08, 0.186, 0.132, 0.014], [0.17, 0.196, 0.128, 0.01], [0.225, 0.192, 0.112, 0.002], [0.26, 0.165, 0.098], [0.29, 0.12, 0.082], [0.318, 0.075, 0.064], [0.332, 0.05, 0.05], [0.336, 0.002, 0.002]];
   const wedge = (y) => lerp(0.16, 0.85, smooth(0.0, 0.3, y));
@@ -568,7 +571,7 @@ function buildBody(lod) {
     g.computeVertexNormals();
     return merge([g, loft([[0.1, 0.042, 0.045], [0.0, 0.044, 0.05, -0.02]], S >> 1).translate(0, 0, -0.01)]);
   })();
-  const HS = hi ? [40, 30] : [16, 12];
+  const HS = hi ? [40, 30] : lod === 'xlo' ? [8, 6] : [16, 12];
   const head = merge([headGeo(...HS),
     ell(0.011, 0.026, 0.017, 8, 6, 0, 0, 0).rotateX(-0.25).translate(0, -0.012, 0.1), // nose
     ell(0.013, 0.03, 0.019, 8, 6).translate(0.077, -0.005, -0.006), ell(0.013, 0.03, 0.019, 8, 6).translate(-0.077, -0.005, -0.006)]); // ears
@@ -585,7 +588,7 @@ function buildBody(lod) {
   const band = merge([ribbon(bp, bo, 0.032), ell(0.022, 0.017, 0.014, 8, 6, 0, 0.02, -0.11), cap(0.008, 0.09, 4).scale(2.2, 1, 0.4).rotateZ(0.35).translate(0.02, -0.025, -0.112), cap(0.008, 0.08, 4).scale(2.2, 1, 0.4).rotateZ(-0.25).translate(-0.018, -0.02, -0.113)]);
   return { coat, shirt, collar, hem, obi, pelvis, sleeve, fore, handL: hand(1), handR: hand(-1), thigh, shin, foot, head, neck, face, hair, band };
 }
-const GEO = { hi: buildBody(LOW ? 'lo' : 'hi'), lo: buildBody('lo') };
+const GEO = { hi: buildBody(LOW ? 'lo' : 'hi'), lo: LOW ? buildBody('xlo') : buildBody('lo') }; // phones: the background crowd gets the coarsest body
 const WEAVE = (() => { // fine cotton weave for clothing
   const t = texSet(128, 128, (g, w, h) => {
     g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, w, h);
@@ -594,9 +597,11 @@ const WEAVE = (() => { // fine cotton weave for clothing
   for (const k of ['map', 'normalMap']) t[k].repeat.set(14, 10);
   return t;
 })();
+// phones: plain PBR without the sheen lobe (the cloth sheen costs a lot on mobile GPUs)
+function clothMat(o) { if (!LOW) return new THREE.MeshPhysicalMaterial(o); for (const k of ['sheen', 'sheenRoughness', 'sheenColor']) delete o[k]; return new THREE.MeshStandardMaterial(o); }
 const MAT_P = {
-  cloth: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.9, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x777777), map: WEAVE.map, normalMap: WEAVE.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), side: THREE.DoubleSide }),
-  skin: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.52, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xc0503a) }),
+  cloth: clothMat({ color: 0xffffff, roughness: 0.9, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x777777), map: WEAVE.map, normalMap: WEAVE.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), side: THREE.DoubleSide }),
+  skin: clothMat({ color: 0xffffff, roughness: 0.52, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xc0503a) }),
   hair: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
   eye: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 }),
   tabi: new THREE.MeshStandardMaterial({ color: 0x1d1d22, roughness: 0.75, map: WEAVE.map }),
@@ -628,7 +633,7 @@ function seatMedo(p, a, b, t, off = 0) {
 const SKINS = ['#e3b893', '#d9a982', '#eec7a4', '#c9946c'];
 class People {
   constructor(n, { shadow = true, stride = 1, lod = shadow ? 'hi' : 'lo' } = {}) {
-    if (LOW && !shadow) n = Math.ceil(n * 0.5); // phones: thinner background crowd
+    if (LOW && !shadow) n = Math.ceil(n * 0.35); // phones: thinner background crowd
     if (LOW && n > 30) shadow = false; // phones: only the riders and nearby figures cast shadows
     this.n = n; this.stride = stride; this.frame = 0; this.first = true;
     this.group = new THREE.Group(); this.m = {};
@@ -2153,5 +2158,5 @@ document.getElementById('loading').remove();
 let deep = false;
 if (qs.get('stage')) { deep = true; game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); } // @web-only (development: start from an act)
 if (!deep) showTitle();
-window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input, showFinal }; // @web-only (automated tests and screenshots; stripped from the app build)
+window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input, showFinal, renderer }; // @web-only (automated tests and screenshots; stripped from the app build)
 requestAnimationFrame(frame);
