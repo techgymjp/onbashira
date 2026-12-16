@@ -78,5 +78,13 @@
   "share": "分享結果", "post_x": "發布到 𝕏", "again": "再玩一次", "to_title": "回到標題", "copied": "已複製！",
   "share_text": "我在御柱祭 3D 乘上了{where}的御柱，{all}拿下 {n} 分！稱號「{r}」",
   "share_all": "全程沒被甩下來，",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "暫停中",
+  "resume": "繼續",
+  "retry_q": "觀看廣告即可從頭重新挑戰這一幕",
+  "retry_btn": "看廣告重新上柱（剩 {n} 次）",
+  "give_up": "放棄",
+  "retries_tag": "（重來 {n} 次）",
+  "privacy": "隱私權政策",
+  "ad_settings": "廣告設定"
 }

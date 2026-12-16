@@ -78,5 +78,13 @@
   "share": "Compartilhar resultado", "post_x": "Postar no 𝕏", "again": "Jogar de novo", "to_title": "Tela inicial", "copied": "Copiado!",
   "share_text": "Montei no pilar de {where} em Onbashira 3D {all}e fiz {n} pts! Título: “{r}”",
   "share_all": "sem ser arremessado nem uma vez ",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "Pausado",
+  "resume": "Continuar",
+  "retry_q": "Assista a um anúncio para montar este ato de novo desde o início",
+  "retry_btn": "Ver anúncio e tentar de novo ({n} restantes)",
+  "give_up": "Desistir",
+  "retries_tag": "(tentou de novo {n}×)",
+  "privacy": "Política de Privacidade",
+  "ad_settings": "Configurações de anúncios"
 }

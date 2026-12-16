@@ -78,5 +78,13 @@
   "share": "결과 공유", "post_x": "𝕏에 게시", "again": "다시 하기", "to_title": "타이틀로", "copied": "복사했습니다!",
   "share_text": "온바시라 3D에서 {where}의 기둥에 올라 {all}{n}점을 기록했다! 칭호: “{r}”",
   "share_all": "끝까지 한 번도 떨어지지 않고 ",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "일시 정지",
+  "resume": "계속하기",
+  "retry_q": "광고를 보면 이 막을 처음부터 다시 탈 수 있습니다",
+  "retry_btn": "광고 보고 다시 타기 (남은 횟수 {n})",
+  "give_up": "포기하기",
+  "retries_tag": "(다시 타기 {n}회)",
+  "privacy": "개인정보처리방침",
+  "ad_settings": "광고 설정"
 }

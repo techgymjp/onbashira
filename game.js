@@ -9,6 +9,11 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { t, setLang, detectLang, LANGS, LANG } from './i18n.js';
 const QS = new URLSearchParams(location.search);
 await setLang(detectLang());
+// running as the Android / iOS app (Capacitor)? Native features are reached through window.Capacitor.Plugins
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const plugin = (name) => (NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null);
+const Ads = window.Ads || { available: false, rewardAvailable: false, privacyOptionsRequired: false, initDone: Promise.resolve(), showInterstitial: async () => {}, showRewarded: async () => 'unavailable', showPrivacyOptions: async () => {}, setBanner() {} };
+const MAX_RETRY = 3; // rewarded "ride this act again" per festival
 // quality tier: phones / small screens skip ambient occlusion and use fewer grass blades
 const LOW = QS.get('q') === 'low' || (QS.get('q') !== 'high' && (matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600));
 
@@ -51,6 +56,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => { glLost = fa
 const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 6000);
+let BASE_FOV = 52;
 // ---- post-processing: MSAA HDR target -> ground-contact ambient occlusion -> soft bloom -> tone map -> grade
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 }));
 const renderPass = new RenderPass(null, camera); composer.addPass(renderPass);
@@ -93,7 +99,7 @@ let VW = 1, VH = 1, HD = 1;
 function resize() {
   VW = window.innerWidth; VH = window.innerHeight;
   renderer.setSize(VW, VH); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); GRADE.uniforms.aspect.value = VW / VH;
-  camera.aspect = VW / VH; camera.fov = VW < VH ? 72 : 52; camera.updateProjectionMatrix();
+  camera.aspect = VW / VH; BASE_FOV = VW < VH ? 72 : 52; camera.fov = BASE_FOV; camera.updateProjectionMatrix();
   HD = Math.min(window.devicePixelRatio || 1, 2);
   hud.width = Math.round(VW * HD); hud.height = Math.round(VH * HD);
   hud.style.width = VW + 'px'; hud.style.height = VH + 'px';
@@ -1163,6 +1169,7 @@ const ptrs = new Map();
 function refreshDown() { for (const k of ['A', 'L', 'R']) input.down[k] = keyDown[k]; for (const z of ptrs.values()) input.down[z] = true; }
 window.addEventListener('keydown', (e) => {
   if (e.key === 'm' || e.key === 'M') { toggleMute(); return; }
+  if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { if (game.screen === 'play') setPaused(true); else if (game.screen === 'pause') resumeFromPause(); return; }
   const k = KEYMAP[e.key]; if (!k) return;
   e.preventDefault(); Snd.unlock();
   if (cardVisible()) { if (!e.repeat) cardKey(k); return; }
@@ -1192,12 +1199,26 @@ let cardHandlers = {};
 function showCard(html, handlers = {}) {
   card.innerHTML = html; card.classList.remove('hidden'); cardHandlers = handlers;
   card.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); Snd.unlock(); const h = cardHandlers[b.dataset.act]; if (h) h(b); }));
+  Ads.setBanner(!!handlers.banner);
 }
-function hideCard() { card.classList.add('hidden'); cardHandlers = {}; }
+function hideCard() { card.classList.add('hidden'); cardHandlers = {}; Ads.setBanner(false); }
 function cardVisible() { return !card.classList.contains('hidden'); }
-function cardKey(k) { if (k === 'A' && cardHandlers.go) cardHandlers.go(); else if (k === 'L' && cardHandlers.left) cardHandlers.left(); else if (k === 'R' && cardHandlers.right) cardHandlers.right(); }
+function cardKey(k) { if (k === 'A' && cardHandlers.go) cardHandlers.go(card.querySelector('[data-act=go]')); else if (k === 'L' && cardHandlers.left) cardHandlers.left(); else if (k === 'R' && cardHandlers.right) cardHandlers.right(); }
 
 // ================================================================ HUD helpers
+const STREAKS = Array.from({ length: 46 }, () => ({ a: Math.random() * 6.283, r: Math.random(), l: 0.4 + Math.random() * 0.6 }));
+function speedLines(sp) { // streaks rushing past the edges of the view
+  const k = clamp((sp - 2) / 10, 0, 1); if (k <= 0) return;
+  const cx = VW / 2, cy = VH * 0.45, R = Math.hypot(VW, VH) / 2;
+  hc.save(); hc.lineCap = 'round';
+  for (const s of STREAKS) {
+    s.r += 0.035 + sp * 0.004; if (s.r > 1) { s.r = 0; s.a = Math.random() * 6.283; s.l = 0.4 + Math.random() * 0.6; }
+    const r0 = R * (0.45 + s.r * 0.55), r1 = r0 + R * 0.12 * s.l * (0.5 + k), c = Math.cos(s.a), si = Math.sin(s.a);
+    hc.strokeStyle = `rgba(255,255,255,${0.6 * k * Math.sin(s.r * Math.PI)})`; hc.lineWidth = 1.5 + 2.5 * s.l;
+    hc.beginPath(); hc.moveTo(cx + c * r0, cy + si * r0); hc.lineTo(cx + c * r1, cy + si * r1); hc.stroke();
+  }
+  hc.restore();
+}
 const FONT_G = '"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP","Meiryo",sans-serif';
 const FONT_M = '"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif';
 function txt(str, x, y, size, color = '#fff', align = 'center', font = FONT_G, strokeW = 4) {
@@ -1231,10 +1252,13 @@ function btn(x, y, w, h, label, on, hl, size = 34) {
 }
 
 // ================================================================ the rider (player) model
+// difficulty: later acts shake harder (k = base + step * act progress 0..1); a tired grip lets more of a jolt through
+const HARD = { base: 1.0, step: 0.0, leak: 0.0 };
+function actLevel() { const n = game.order.length; return n > 1 ? clamp(game.idx / (n - 1), 0, 1) : 0; }
 class Rider {
   constructor() {
     this.b = 0; this.bv = 0; this.grip = false; this.stam = 1; this.fallen = false; this.mie = 0; this.jolts = []; this.bumpT = 0.6; this.shake = 0; this.mieStep = 0; this.onJolt = null; this.saved = 0; this.hit = 0;
-    this.waza = 0; this.combo = 0; this.maxCombo = 0; this.gripAt = -9; this.grades = { kami: 0, mi: 0, ok: 0 };
+    this.hard = 1; this.waza = 0; this.combo = 0; this.maxCombo = 0; this.gripAt = -9; this.grades = { kami: 0, mi: 0, ok: 0 };
   }
   get mult() { return 1 + 0.25 * Math.min(this.combo, 8); } // up to ×3 for a streak of well-timed grips
   schedule(t, str, label, dir) { this.jolts.push({ t, str, label, dir: dir || (Math.random() < 0.5 ? -1 : 1), done: false }); }
@@ -1260,7 +1284,7 @@ class Rider {
     for (const j of this.jolts) {
       if (j.done || now < j.t) continue;
       j.done = true;
-      this.bv += j.dir * j.str * (g ? 0.2 : 1); this.shake = 0.12 + 0.18 * j.str;
+      this.bv += j.dir * j.str * this.hard * (g ? 0.2 + HARD.leak * (1 - this.stam) : 1); this.shake = 0.12 + 0.18 * j.str;
       if (g) { // the later you grab before the jolt, the better
         const lead = now - this.gripAt, grade = lead >= 0.06 && lead <= 0.4 ? 'kami' : lead <= 0.8 ? 'mi' : 'ok';
         this.saved++; this.grades[grade]++;
@@ -1286,7 +1310,8 @@ class Rider {
 }
 
 // ================================================================ stages
-const game = { shrine: 'kami', results: [], order: [], idx: 0 };
+const game = { shrine: 'kami', results: [], order: [], idx: 0, retries: 0, screen: 'title', paused: false };
+const once = (f) => { let busy = false; return async (...a) => { if (busy) return; busy = true; try { await f(...a); } finally { busy = false; } }; };
 const LYRICS = ['lyr1', 'lyr2', 'lyr3', 'lyr4', 'lyr5']; // i18n keys
 const HOWTO = () => `<h2>${t('howto')}</h2>
   <p>${t('ht_intro')}</p>
@@ -1312,21 +1337,40 @@ class Stage {
     this.build();
     this.phase = 'intro'; this.t = 0; input.mode = 'A'; Music.set('intro'); Music.extraWind = 0;
     const d = this.info();
+    game.screen = 'intro';
     showCard(`<h2>${d.no}　${d.title}<span class="kana">${d.kana}</span></h2>
       <div class="row"><button data-act="go">${t('ride')}</button></div>`, { go: () => this.begin() });
   }
-  begin() { if (this.phase !== 'intro') return; hideCard(); this.phase = 'play'; this.pt = 0; Music.blast(1.9); Snd.warcry(1.7); Music.swell(0.8); Music.set(this.mood || 'yamadashi'); this.start(); }
+  begin() { if (this.phase !== 'intro') return; hideCard(); game.screen = 'play'; this.phase = 'play'; this.pt = 0; Music.blast(1.9); Snd.warcry(1.7); Music.swell(0.8); Music.set(this.mood || 'yamadashi'); this.start(); }
   finish() {
     if (this.phase !== 'play') return;
     this.phase = 'result'; input.mode = 'A';
     if (!this.R.fallen) { Music.set('result'); Snd.kachidoki(0.6); }
     const r = this.result(); r.score = Math.round(Math.max(0, r.score));
-    game.results.push({ title: this.info().title, score: r.score, ok: !this.R.fallen });
-    setTimeout(() => {
+    const showResult = () => {
       if (cur !== this) return;
+      game.results.push({ title: this.info().title, score: r.score, ok: !this.R.fallen });
+      game.screen = 'stageResult';
+      const last = game.idx + 1 >= game.order.length;
       showCard(`<h2>${r.head}</h2>${r.lines.map((l) => `<p>${l}</p>`).join('')}<div class="big">${t('pts', { n: r.score })}</div>
-        <div class="row"><button data-act="go">${t(game.idx + 1 < game.order.length ? 'next_act' : 'see_results')}</button></div>`, { go: () => nextStage() });
-    }, this.R.fallen ? 400 : 1800);
+        <div class="row"><button data-act="go">${t(last ? 'see_results' : 'next_act')}</button></div>`,
+      { banner: true, go: once(async () => { if (!last) await Ads.showInterstitial(); nextStage(); }) });
+    };
+    if (this.R.fallen && Ads.rewardAvailable && game.retries < MAX_RETRY) this.offerRetry(showResult);
+    else setTimeout(showResult, this.R.fallen ? 400 : 1800);
+  }
+  offerRetry(next) { // the most painful miss is being thrown off: a rewarded ad lets you ride this act again (from its start)
+    game.screen = 'retry';
+    let left = 7, done = false;
+    const finishWith = (f) => { if (done) return; done = true; clearInterval(timer); f(); };
+    const draw = () => showCard(`<h2>${t('fell')}</h2><p style="text-align:center">${t('retry_q')}</p>
+      <div class="row"><button data-act="retry">${t('retry_btn', { n: MAX_RETRY - game.retries })}</button><button class="alt" data-act="go">${t('give_up')}　${left}</button></div>`,
+    { retry: () => finishWith(async () => {
+      const res = await Ads.showRewarded();
+      if (res === 'rewarded' && cur === this) { game.retries++; setStage(new game.order[game.idx]()); } else next();
+    }), go: () => finishWith(next) });
+    const timer = setInterval(() => { left--; if (left <= 0) finishWith(next); else if (!done && game.screen === 'retry') { const b = card.querySelector('[data-act=go]'); if (b) b.textContent = `${t('give_up')}　${left}`; } }, 1000);
+    draw();
   }
   update(dt) { this.t += dt; if (this.phase === 'play') this.pt += dt; this.tick(dt); }
   dispose() {
@@ -1365,6 +1409,8 @@ class Stage {
   riderTick(dt, env) {
     const R = this.R, play = this.phase === 'play', active = play && !this.done;
     if (play) input.mode = 'LRA';
+    const k = HARD.base + HARD.step * actLevel(); R.hard = k;
+    env = { ...env, instab: (env.instab ?? 1.2) * k, noise: (env.noise ?? 0.3) * k };
     if (!R.fallen) { R.update(dt, this.pt, active, env); if (R.fallen) this.playerFall(); }
     const p = this.rp.ps[this.ri];
     if (!R.fallen) {
@@ -1435,11 +1481,17 @@ class Stage {
     if (minY) pos.y = Math.max(pos.y, minY(pos));
     const look = pw.clone().addScaledVector(fwd, ahead); look.y -= lookDown;
     const j = this.R.upcoming(this.pt), sh = this.R.shake + (j && this.phase === 'play' ? 0.03 * (1 - clamp((j.t - this.pt) / 1.25, 0, 1)) : 0); // the log starts to tremble before a jolt
-    pos.x += rand(-sh, sh); pos.y += rand(-sh, sh); pos.z += rand(-sh, sh);
+    // speed: the view widens, the camera buzzes and the wind roars the faster the pillar goes
+    const sp = this.R.fallen ? 0 : Math.min(24, this.velocity().length()); this.speed = sp;
+    const sv = sh + sp * 0.0025;
+    pos.x += rand(-sv, sv); pos.y += rand(-sv, sv); pos.z += rand(-sv, sv);
+    camera.fov = damp(camera.fov, BASE_FOV + sp * 0.8, 3, dt); camera.updateProjectionMatrix();
+    if (!(this instanceof Tatemashira)) Music.extraWind = sp * 0.0045;
     this.cam(pos, look, k, dt); this.camRoll(dt);
   }
   riderHud(title, prog, label) {
     const R = this.R;
+    speedLines(this.phase === 'play' ? this.speed || 0 : 0);
     topBar(title, t('hud_score', { w: Math.floor(R.waza), m: Math.floor(R.mie) }));
     if (R.combo >= 2 && this.phase === 'play' && !R.fallen) txt(t('hud_combo', { n: R.combo, x: R.mult.toFixed(2).replace(/0$/, '') }), VW - 20, 104, 18, '#ffe14d', 'right', FONT_M, 4);
     const w = Math.min(420, VW - 40), x = (VW - w) / 2;
@@ -1536,14 +1588,14 @@ class Yamadashi extends Stage {
   velocity() { return V(0, 0, this.vel); }
   start() {
     this.sing();
-    for (let t = 4; t < 40; t += rand(3.2, 5)) this.R.schedule(t, rand(1.3, 2.0), pick(['大曳き', 'くぼみ', '石を踏んだ', '綱が張った']));
+    for (let t = 3; t < 27; t += rand(2.2, 3.4)) this.R.schedule(t, rand(1.3, 2.0), pick(['大曳き', 'くぼみ', '石を踏んだ', '綱が張った']));
   }
   sing() { this.lyric = t(LYRICS[this.li++ % LYRICS.length]); this.lyricT = 3.4; Snd.kiyari(); }
   tick(dt) {
     const play = this.phase === 'play';
     if (play && !this.done && !this.R.fallen) {
       this.pullT -= dt;
-      if (this.pullT <= 0) { this.pullT = 1.15; this.beats++; Snd.drum(1); Snd.shout(0.8); Music.swell(0.6); this.vel += 2.3; this.cheer = 0.45; this.R.bv += rand(-0.22, 0.22); if (this.beats % 8 === 0) this.sing(); }
+      if (this.pullT <= 0) { this.pullT = 0.8; this.beats++; Snd.drum(1); Snd.shout(0.8); Music.swell(0.6); this.vel += 2.7; this.cheer = 0.45; this.R.bv += rand(-0.22, 0.22); if (this.beats % 8 === 0) this.sing(); }
     }
     this.vel *= Math.exp(-0.6 * dt); this.dist += this.vel * dt;
     this.convoy.position.z = this.dist; this.convoy.updateMatrixWorld(true);
@@ -1627,25 +1679,25 @@ class Kiotoshi extends Stage {
   placeLog() { const { p, pitch } = this.path(this.s); this.logG.position.copy(p); this.logG.rotation.set(pitch, 0, this.R ? this.R.b * 0.06 : 0); this.logG.updateMatrixWorld(true); }
   start() {
     Snd.kiyari(); this.lyric = t('lyr_kiotoshi'); this.lyricT = 3.4;
-    for (let k = 0; k < 8; k++) this.R.schedule(3.6 + k * 0.95, k === 7 ? 2.0 : rand(0.5, 0.8), k === 7 ? '傾くぞ！' : 'ヨイサ');
+    for (let k = 0; k < 5; k++) this.R.schedule(1.8 + k * 0.7, k === 4 ? 2.0 : rand(0.5, 0.8), k === 4 ? '傾くぞ！' : 'ヨイサ');
   }
   scheduleSlide() {
-    const acc = this.a > 30 * DEG ? 3.0 : 2.4, dur = Math.sqrt(2 * this.L / acc);
-    for (let t = 0.9; t < dur - 0.9; t += rand(0.85, 1.4)) this.R.schedule(this.slideStart + t, rand(1.3, 2.1), pick(['段差', 'うねり', '大揺れ', '跳ねた']));
+    const acc = this.a > 30 * DEG ? 4.6 : 3.7, dur = Math.sqrt(2 * this.L / acc);
+    for (let t = 0.7; t < dur - 0.7; t += rand(0.6, 1.0)) this.R.schedule(this.slideStart + t, rand(1.3, 2.1), pick(['段差', 'うねり', '大揺れ', '跳ねた']));
   }
   tick(dt) {
     const play = this.phase === 'play', R = this.R;
     this.cheer = Math.max(0, this.cheer - dt); this.lyricT -= dt;
     let env = { instab: 0.9, noise: 0.22, cheer: 1.3 };
-    if (play && this.sub === 'wait' && this.pt > 3.6) this.sub = 'push';
+    if (play && this.sub === 'wait' && this.pt > 1.8) this.sub = 'push';
     if (this.sub === 'push') {
       this.heaveT -= dt;
-      if (play && this.heaveT <= 0 && this.heaves < 8) { this.heaveT = 0.95; this.heaves++; this.sT += 0.86; Snd.shout(0.9); Snd.creak(); this.cheer = 0.35; for (let i = 0; i < 8; i++) this.fx.spawn(rand(-1, 1), this.H + 0.2, this.s + 8, rand(-1, 1), rand(0.5, 1.5), rand(0, 2), 1.2, '#b09474', 3, 1); }
+      if (play && this.heaveT <= 0 && this.heaves < 5) { this.heaveT = 0.7; this.heaves++; this.sT += 1.38; Snd.shout(0.9); Snd.creak(); this.cheer = 0.35; for (let i = 0; i < 8; i++) this.fx.spawn(rand(-1, 1), this.H + 0.2, this.s + 8, rand(-1, 1), rand(0.5, 1.5), rand(0, 2), 1.2, '#b09474', 3, 1); }
       this.s = damp(this.s, this.sT, 7, dt);
       if (this.s >= -0.02) { this.s = 0; this.sub = 'slide'; this.v = 1.5; Snd.cheer(1.5); Snd.rumble(0.5); popText(t('pop_kiotoshi'), '#ffd34d', 56); Music.set('slide'); Music.blast(2.2); Snd.warcry(0.2, 1.2); Music.swell(1); this.slideStart = this.pt; this.scheduleSlide(); }
     } else if (this.sub === 'slide') {
       const onSlope = this.s < this.L;
-      if (onSlope) this.v = Math.min(this.v + (this.a > 30 * DEG ? 3.0 : 2.4) * dt, 17); else this.v = Math.max(0, this.v - 7 * dt);
+      if (onSlope) this.v = Math.min(this.v + (this.a > 30 * DEG ? 4.6 : 3.7) * dt, 24); else this.v = Math.max(0, this.v - 7 * dt);
       this.s += this.v * dt;
       if (!this.landSched && onSlope && (this.L - this.s) / Math.max(this.v, 1) < 1.15) { this.landSched = true; R.schedule(this.pt + (this.L - this.s) / Math.max(this.v, 1), 2.2, '着地！'); }
       env = onSlope ? { instab: 1.5, noise: 0.45 + this.v * 0.025, cheer: 3 } : { instab: 0.8, noise: 0.15, cheer: 2 };
@@ -1768,11 +1820,11 @@ class Kawagoshi extends Stage {
     this.cheer = Math.max(0, this.cheer - dt);
     if (play && !this.done && !R.fallen) {
       this.pullT -= dt;
-      if (this.pullT <= 0) { this.pullT = 0.55; this.pulls++; this.vz += 0.5; if (this.pulls % 2 === 0) { Snd.shout(0.7); this.cheer = 0.3; } }
+      if (this.pullT <= 0) { this.pullT = 0.45; this.pulls++; this.vz += 0.75; if (this.pulls % 2 === 0) { Snd.shout(0.7); this.cheer = 0.3; } }
       const front = this.z + len / 2, back = this.z - len / 2;
       if (!this.enterSched && front > -2 && this.vz > 0.2) { const tt = (2 - front) / this.vz; if (tt < 1.2) { this.enterSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.9, '入水！'); Snd.warcry(Math.max(0, tt - 0.4), 1.1); } }
       if (!this.exitSched && front > 21 && this.vz > 0.2) { const tt = (25 - front) / this.vz; if (tt < 1.2) { this.exitSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.8, '岸に乗り上げる'); } }
-      if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.5, 2.6); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
+      if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.1, 1.9); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
       if (w > 0.3) { this.coldT -= dt; if (this.coldT <= 0) { this.coldT = rand(2.5, 4); R.stam = Math.max(0, R.stam - 0.12); popText(t('cold'), '#bfe6ff', 30, 0.55); Snd.splash(); const p = this.playerWorld(); for (let i = 0; i < 30; i++) this.fx.spawn(p.x + rand(-1, 1), p.y - 0.8, p.z + rand(-1, 1), rand(-2, 2), rand(2, 5), rand(-2, 2), 1.1, '#eaf7ff', 9.8, 0.4); } }
     }
     this.vz *= Math.exp(-(0.9 + w * 0.4) * dt);
@@ -1887,13 +1939,13 @@ class Tatemashira extends Stage {
     let finale = false;
     if (play && !R.fallen) {
       if (this.th < 90) {
-        if (!this.winding && this.pt >= this.nextWind) { this.winding = true; this.windEnd = this.pt + 2.4; Snd.whistle(); Snd.shout(0.9); }
+        if (!this.winding && this.pt >= this.nextWind) { this.winding = true; this.windEnd = this.pt + 1.8; Snd.whistle(); Snd.shout(0.9); }
         if (this.winding && this.pt >= this.windEnd) {
           this.winding = false;
-          if (this.th < 86) { this.nextWind = this.pt + rand(1.3, 1.8); R.schedule(this.nextWind, this.th > 55 ? rand(1.6, 2.2) : rand(1.2, 1.7), pick(['ワイヤーが張る', 'ぐっと起きる', '柱がきしむ'])); }
+          if (this.th < 86) { this.nextWind = this.pt + rand(0.9, 1.3); R.schedule(this.nextWind, this.th > 55 ? rand(1.6, 2.2) : rand(1.2, 1.7), pick(['ワイヤーが張る', 'ぐっと起きる', '柱がきしむ'])); }
           else this.nextWind = this.pt + 0.3;
         }
-        this.rate = damp(this.rate, this.winding ? 6 : 0, 3, dt);
+        this.rate = damp(this.rate, this.winding ? 9 : 0, 4, dt);
         if (this.winding && Math.random() < dt * 5) Snd.creak();
         this.th = Math.min(90, this.th + this.rate * dt);
         if (this.winding) this.sway += dt * 0.4 * (0.5 + this.th / 90);
@@ -1934,9 +1986,9 @@ class Tatemashira extends Stage {
 
 // ================================================================ flow
 let cur = null;
-function setStage(s) { if (cur) cur.dispose(); cur = s; s.init(); }
+function setStage(s) { if (cur) cur.dispose(); cur = s; camera.fov = BASE_FOV; camera.updateProjectionMatrix(); s.init(); }
 function stageList() { return game.shrine === 'kami' ? [Yamadashi, Kiotoshi, Kawagoshi, Tatemashira] : [Yamadashi, Kiotoshi, Tatemashira]; }
-function startGame() { game.results = []; game.order = stageList(); game.idx = 0; setStage(new game.order[0]()); }
+function startGame() { game.retries = 0; game.paused = false; game.results = []; game.order = stageList(); game.idx = 0; setStage(new game.order[0]()); }
 function nextStage() { hideCard(); game.idx++; if (game.idx < game.order.length) setStage(new game.order[game.idx]()); else showFinal(); }
 const RANKS = [3200, 2200, 1500, 1000]; // average points per act
 const bestKey = () => 'onbashira-best-' + game.shrine;
@@ -1954,19 +2006,20 @@ function showFinal() {
   const [rank, msg] = rankOf(avg, game.results.every((r) => r.ok));
   const best = getBest(), isNew = total > best; if (isNew) setBest(total);
   const rows = game.results.map((r) => `<tr><td>${r.title}${r.ok ? '' : t('fell_tag')}</td><td class="s">${t('pts', { n: r.score })}</td></tr>`).join('');
-  Snd.rappa(); Music.set('result');
-  showCard(`<h2>${t('final_h')}</h2><table>${rows}</table><div class="big">${t('total', { n: total })}</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">${t('new_best')}</b>${best ? t('prev_best', { n: best }) : ''}` : t('best', { n: best })}</p>
+  Snd.rappa(); Music.set('result'); game.screen = 'final';
+  showCard(`<h2>${t('final_h')}</h2><table>${rows}</table>${game.retries ? `<p class="note">${t('retries_tag', { n: game.retries })}</p>` : ''}<div class="big">${t('total', { n: total })}</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">${t('new_best')}</b>${best ? t('prev_best', { n: best }) : ''}` : t('best', { n: best })}</p>
     <div class="rank">${t('rank', { r: rank })}</div><p style="text-align:center">${msg}</p>
     <div class="row share"><button class="sh" data-act="share">${t('share')}</button><button class="sh x" data-act="x">${t('post_x')}</button></div>
     <div class="row"><button data-act="go">${t('again')}</button><button class="alt" data-act="title">${t('to_title')}</button></div>`,
-  { go: () => { hideCard(); startGame(); }, title: () => showTitle(), share: (b) => shareResult(total, rank, b), x: () => postToX(total, rank) });
+  { banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }), title: once(async () => { await Ads.showInterstitial(); showTitle(); }), share: (b) => shareResult(total, rank, b), x: () => postToX(total, rank) });
   cur.phase = 'final';
 }
 // ---- sharing the result
 const shareUrl = () => 'https://techgym.jp/column/claude-code-game-onbashira/';
 function shareText(total, rank) {
   const where = t(game.shrine), all = game.results.every((r) => r.ok);
-  return `${t('share_text', { where, all: all ? t('share_all') : '', n: total, r: rank })} ${t('share_tags')}`;
+  const retry = game.retries ? ` ${t('retries_tag', { n: game.retries })}` : '';
+  return `${t('share_text', { where, all: all ? t('share_all') : '', n: total, r: rank })}${retry} ${t('share_tags')}`;
 }
 function postToX(total, rank) {
   const u = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText(total, rank))}&url=${encodeURIComponent(shareUrl())}`;
@@ -1974,6 +2027,8 @@ function postToX(total, rank) {
 }
 async function shareResult(total, rank, btn) {
   const text = shareText(total, rank), url = shareUrl();
+  const nativeShare = plugin('Share'); // the app: Android / iOS share sheet
+  if (nativeShare) { try { await nativeShare.share({ title: t('game_name'), text, url, dialogTitle: t('share') }); } catch (_) { /* cancelled */ } return; }
   if (navigator.share) { try { await navigator.share({ title: t('game_name'), text, url }); } catch (_) { /* cancelled */ } return; }
   try { await navigator.clipboard.writeText(`${text} ${url}`); btn.textContent = t('copied'); }
   catch (_) { postToX(total, rank); }
@@ -1981,8 +2036,9 @@ async function shareResult(total, rank, btn) {
 class TitleStage extends Yamadashi { init() { this.build(); this.phase = 'intro'; this.t = 0; } hud() { } }
 function showTitle() {
   if (!(cur instanceof TitleStage)) setStage(new TitleStage());
-  Music.set('title');
+  Music.set('title'); game.paused = false;
   const render = () => {
+    game.screen = 'title';
     const k = game.shrine === 'kami';
     const best = getBest();
     showCard(`<h1>御柱祭</h1><div class="sub">${t('sub')}</div>
@@ -1993,13 +2049,54 @@ function showTitle() {
       </div>
       ${best ? `<p class="note">${t('best', { n: best })}</p>` : ''}
       <div class="row"><button data-act="go">${t('start')}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
-      <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>`,
-    { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, go: () => { hideCard(); startGame(); }, howto: () => showCard(HOWTO(), { back: render, go: render }) });
+      <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div>`,
+    { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }),
+      howto: () => { game.screen = 'howto'; const back = once(async () => { await Ads.showInterstitial(); render(); }); showCard(HOWTO(), { banner: true, back, go: back }); },
+      adprivacy: () => Ads.showPrivacyOptions() });
+    const pl = card.querySelector('.legal a[target]'); if (pl) pl.addEventListener('click', (e) => e.stopPropagation());
     const sel = card.querySelector('.lang select');
     sel.addEventListener('click', (e) => e.stopPropagation());
     sel.addEventListener('change', async () => { await setLang(sel.value, true); refreshMuteLabel(); render(); });
   };
   render();
+  titleRender = render;
+  Ads.initDone.then(() => { if (Ads.privacyOptionsRequired && game.screen === 'title') render(); }); // EU etc.: offer the ad consent settings
+}
+let titleRender = null;
+
+// ---- pause (app back button, switching away, Esc / P on the web)
+function setPaused(on) {
+  if (on) {
+    if (game.screen !== 'play' || game.paused) return;
+    game.paused = true; game.screen = 'pause';
+    for (const k of ['A', 'L', 'R']) keyDown[k] = false; ptrs.clear(); refreshDown();
+    if (Snd.ac) Snd.ac.suspend().catch(() => {});
+    showCard(`<h2>${t('pause_h')}</h2><div class="row"><button data-act="go">${t('resume')}</button><button class="alt" data-act="title">${t('to_title')}</button></div>`,
+      { banner: true, go: resumeFromPause, title: once(async () => { await Ads.showInterstitial(); game.paused = false; showTitle(); }) });
+  }
+}
+const resumeFromPause = once(async () => {
+  if (game.screen !== 'pause') return;
+  await Ads.showInterstitial();
+  hideCard(); game.paused = false; game.screen = 'play'; last = performance.now();
+  if (Snd.ac && !document.hidden) Snd.ac.resume().catch(() => {});
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { setPaused(true); if (Snd.ac) Snd.ac.suspend().catch(() => {}); }
+  else if (Snd.ac && !game.paused && !Ads.showing) Snd.ac.resume().catch(() => {});
+});
+Ads.onSuspend = () => { if (Snd.ac) Snd.ac.suspend().catch(() => {}); };
+Ads.onResume = () => { if (Snd.ac && !game.paused && !document.hidden) Snd.ac.resume().catch(() => {}); };
+if (plugin('App')) { // Android back button: pause / resume while riding, back out of sub-screens, quit from the title or the results
+  plugin('App').addListener('backButton', () => {
+    const sc = game.screen;
+    if (sc === 'title' || sc === 'final') plugin('App').exitApp();
+    else if (sc === 'play') setPaused(true);
+    else if (sc === 'pause') resumeFromPause();
+    else if (sc === 'howto' && cardHandlers.back) cardHandlers.back();
+    else if (sc === 'retry' && cardHandlers.go) cardHandlers.go();
+  });
 }
 
 // ================================================================ loop
@@ -2014,7 +2111,7 @@ function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   SKY_MAT.uniforms.time.value = now / 1000;
   if (cur) {
-    cur.update(dt);
+    if (!game.paused) cur.update(dt);
     GRASS_U.value = now / 1000; GRADE.uniforms.time.value = now / 1000;
     const vis = cur.visual ? cur.visual() : { danger: 0, fatigue: 0 };
     GRADE.uniforms.danger.value = damp(GRADE.uniforms.danger.value, vis.danger, 6, dt);
@@ -2030,7 +2127,8 @@ function step(now) {
 const qs = QS;
 if (qs.get('shrine') === 'shimo') game.shrine = 'shimo';
 document.getElementById('loading').remove();
-if (qs.get('stage')) { game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); }
-else showTitle();
-window.__g = { Music, Snd, camera,  game, get cur() { return cur; }, input };
+let deep = false;
+if (qs.get('stage')) { deep = true; game.results = []; game.order = stageList(); game.idx = clamp(+qs.get('stage') - 1, 0, game.order.length - 1); setStage(new game.order[game.idx]()); } // @web-only (development: start from an act)
+if (!deep) showTitle();
+window.__g = { HARD, Music, Snd, camera, game, get cur() { return cur; }, input }; // @web-only (automated tests and screenshots; stripped from the app build)
 requestAnimationFrame(frame);

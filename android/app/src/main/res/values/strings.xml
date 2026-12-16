@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">御柱祭3D</string>
+    <string name="title_activity_main">御柱祭3D</string>
+    <string name="package_name">jp.techgym.onbashira</string>
+    <string name="custom_url_scheme">jp.techgym.onbashira</string>
+    <!-- Google AdMob のアプリ ID。AdMob でアプリを登録したら本番の ID（ca-app-pub-6411535997477460~…）に差し替える。
+         今は Google 公式のテスト用アプリ ID -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+</resources>

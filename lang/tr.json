@@ -78,5 +78,13 @@
   "share": "Sonucu paylaş", "post_x": "𝕏'te paylaş", "again": "Tekrar oyna", "to_title": "Başlık ekranı", "copied": "Kopyalandı!",
   "share_text": "Onbashira 3D'de {where} direğine bindim, {all}{n} puan aldım! Unvan: “{r}”",
   "share_all": "hiç düşmeden ",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "Duraklatıldı",
+  "resume": "Devam et",
+  "retry_q": "Bu perdeye baştan yeniden binmek için reklam izle",
+  "retry_btn": "Reklam izle ve tekrar bin ({n} kaldı)",
+  "give_up": "Pes et",
+  "retries_tag": "({n} kez yeniden)",
+  "privacy": "Gizlilik Politikası",
+  "ad_settings": "Reklam ayarları"
 }

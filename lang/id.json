@@ -78,5 +78,13 @@
   "share": "Bagikan hasil", "post_x": "Posting di 𝕏", "again": "Main lagi", "to_title": "Layar judul", "copied": "Tersalin!",
   "share_text": "Aku menunggangi pilar {where} di Onbashira 3D {all}dan meraih {n} poin! Gelar: “{r}”",
   "share_all": "tanpa sekali pun terlempar ",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "Dijeda",
+  "resume": "Lanjutkan",
+  "retry_q": "Tonton iklan untuk menaiki babak ini lagi dari awal",
+  "retry_btn": "Tonton iklan & ulangi ({n} lagi)",
+  "give_up": "Menyerah",
+  "retries_tag": "(diulang {n}×)",
+  "privacy": "Kebijakan Privasi",
+  "ad_settings": "Pengaturan iklan"
 }

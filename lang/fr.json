@@ -78,5 +78,13 @@
   "share": "Partager le résultat", "post_x": "Publier sur 𝕏", "again": "Rejouer", "to_title": "Écran titre", "copied": "Copié !",
   "share_text": "J'ai chevauché le pilier de {where} dans Onbashira 3D {all}et marqué {n} pts ! Titre : « {r} »",
   "share_all": "sans jamais être éjecté ",
-  "share_tags": "#Onbashira #御柱祭"
+  "share_tags": "#Onbashira #御柱祭",
+  "pause_h": "Pause",
+  "resume": "Reprendre",
+  "retry_q": "Regardez une pub pour remonter sur cet acte depuis le début",
+  "retry_btn": "Voir une pub et réessayer ({n} restants)",
+  "give_up": "Abandonner",
+  "retries_tag": "(réessayé {n}×)",
+  "privacy": "Politique de confidentialité",
+  "ad_settings": "Paramètres des annonces"
 }

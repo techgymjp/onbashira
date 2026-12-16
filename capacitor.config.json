@@ -1,0 +1,8 @@
+{
+  "appId": "jp.techgym.onbashira",
+  "appName": "御柱祭3D",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#1a1410"
+  }
+}

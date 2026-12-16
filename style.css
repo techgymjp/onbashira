@@ -54,3 +54,20 @@ html:not(:lang(ja)) #card h2{letter-spacing:.02em}
 html:not(:lang(ja)) #card button{letter-spacing:.02em}
 #card .shrines .acts{display:block;font-size:13px;opacity:.85}
 html:not(:lang(ja)) #card .sub{letter-spacing:.02em}
+/* title footer: build number, privacy policy, ad settings */
+#card .legal{text-align:center;font-size:11px;margin-top:10px;color:#7a6040}
+#card .legal a{color:#7a6040;margin:0 6px}
+#card .legal span{margin:0 6px;opacity:.8}
+/* app: leave room for the AdMob banner at the bottom (--banner-h is set by ads.js) */
+#card{top:calc(50% - var(--banner-h, 0px) / 2);max-height:calc(90vh - var(--banner-h, 0px))}
+/* landscape phones are short: tighten the cards */
+@media (max-height:500px){
+  #card{padding:14px 20px;max-height:calc(94vh - var(--banner-h, 0px))}
+  #card h1{font-size:40px}
+  #card .sub{margin-bottom:6px}
+  #card p{margin:4px 0;line-height:1.5}
+  #card .row{margin-top:8px}
+  #card button{padding:7px 18px;font-size:15px}
+  #card .shrines button{padding:6px 12px}
+  #card .big{font-size:30px}
+}

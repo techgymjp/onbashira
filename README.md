@@ -70,6 +70,27 @@ Three.js を同梱しているため、ビルド不要・CDN不要でそのま�
 - `?lang=en` のように URL でも指定できます
 - アラビア語・ウルドゥー語は右から左への表示になります
 
+## Android アプリ
+
+Capacitor でゲームのファイルをそのままアプリに同梱しています（オフラインで遊べます。パッケージ名 `jp.techgym.onbashira`）。
+
+- 動作確認用 APK（デバッグ署名・テスト広告）：https://github.com/techgymjp/onbashira/releases/tag/android-latest
+- APK を直接ダウンロード：https://github.com/techgymjp/onbashira/releases/latest/download/onbashira.apk
+
+![APK のリリース画面の QR コード](docs/apk-qr.png)
+
+`main` に push すると GitHub Actions（`.github/workflows/android.yml`）が APK を作って上のリリースを差し替えます。
+Secrets（`ANDROID_KEYSTORE_BASE64` など 4 つ）を登録すると、Google Play 用の署名付き AAB（本番広告）も Artifact に出ます。
+
+- 広告（AdMob）：バナーはタイトル・遊び方・一時停止・結果画面だけ。全画面広告は「祭りをはじめる」「タイトルへ戻る」「再開」「次の幕へ」「もう一度」のたび。振り落とされたときは、広告を見てその幕を最初から乗り直せます（1 回の祭りで 3 回まで。結果とシェア文に回数が出ます）
+- 戻るボタン：プレイ中は一時停止、タイトルと最終結果ではアプリを終了。別のアプリに切り替えると一時停止して音も止まります
+- 本番の AdMob アプリ ID は `android/app/src/main/res/values/strings.xml` の `admob_app_id`、広告ユニット ID は `ads.js` の `production` に入れます（未設定の種類は本番ビルドで出しません）
+
+```bash
+npm ci
+npm run android:sync   # www/ を作ってアプリに取り込む（テスト広告）
+```
+
 ## ローカルで動かす
 
 ES Modules を使うため、ファイルを直接開くのではなくローカルサーバー経由で開いてください。
@@ -83,8 +104,14 @@ python3 -m http.server 8000
 ## 構成
 
 - `index.html` / `style.css` — ページとUI
+- `ads.js` — AdMob 広告（アプリのときだけ動く）
+- `android/` `capacitor.config.json` `package.json` `scripts/build-web.js` — Android アプリ
 - `i18n.js` — 多言語対応（日本語の原文と言語の判定・切り替え）
 - `lang/*.json` — 各言語の翻訳
 - `game.js` — ゲーム本体（空・地形・森・群衆・御柱・各幕のロジック・BGM と効果音）
 - `vendor/three.module.min.js` / `vendor/jsm/` — Three.js r170 本体とポストエフェクト（MIT License, `vendor/three-LICENSE`）
 
+
+## ライセンス
+
+著作権はテックジム株式会社に帰属します（All rights reserved）。許可なく複製・改変・再配布したり、Web サイトやアプリとして公開・販売したりすることはできません。テックジムの受講生が学習目的で複製・改変することは許可しますが、商用利用はできません。同梱の Three.js は MIT License です。詳しくは `LICENSE` を見てください。
