@@ -79,7 +79,7 @@ Capacitor でゲームのファイルをそのままアプリに同梱してい�
 
 ![APK のリリース画面の QR コード](docs/apk-qr.png)
 
-Google Play の掲載情報の下書き（ASO を意識したアプリ名・簡単な説明・詳しい説明、日英）は [docs/store/listing.md](docs/store/listing.md)。ストアのアプリ名は「御柱祭3D おんばしら木落し 諏訪大社 祭りバランスゲーム」、ホーム画面の名前は「御柱祭3D」。
+Google Play の掲載情報の下書き（ASO を意識したアプリ名・簡単な説明・詳しい説明、日英）は [docs/store/listing.md](docs/store/listing.md)。ストアのアプリ名は「御柱祭3D木落し：諏訪大社祭りバランスゲーム」、ホーム画面の名前は「御柱祭3D」。
 
 `main` に push すると GitHub Actions（`.github/workflows/android.yml`）が APK を作って上のリリースを差し替えます。
 Secrets（`ANDROID_KEYSTORE_BASE64` など 4 つ）を登録すると、Google Play 用の署名付き AAB（本番広告）も Artifact に出ます。
