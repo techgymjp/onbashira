@@ -41,3 +41,16 @@ html,body{margin:0;height:100%;background:#1a1410;overflow:hidden;touch-action:n
 #card ul{margin:6px 0;padding-left:1.3em;font-size:14px;line-height:1.7}
 #card .shrines button{text-align:center}
 #card .note{font-size:12px;color:#7a6040;text-align:center;margin-top:12px}
+#card .lang{text-align:center;margin-top:14px;font-size:14px;color:#6b4a2a}
+#card .lang select{font:inherit;font-size:14px;padding:4px 8px;border-radius:8px;border:1px solid #b9a07a;background:#fff8ea;color:#2b1d10}
+/* scripts the Japanese font stack lacks: let the system pick a proper face */
+html:lang(th) body,html:lang(hi) body,html:lang(bn) body,html:lang(ta) body,html:lang(ar) body,html:lang(ur) body,html:lang(ko) body,html:lang(zh-TW) body,html:lang(ru) body,html:lang(vi) body{font-family:system-ui,"Noto Sans",sans-serif}
+html:lang(ur) body{font-family:"Noto Nastaliq Urdu","Jameel Noori Nastaleeq",system-ui,sans-serif}
+html[dir=rtl] #card{text-align:right}
+html[dir=rtl] #card .kana{margin-left:0;margin-right:8px}
+html[dir=rtl] #card .shrines button{text-align:center}
+html[dir=rtl] #card ul{padding-right:1.4em;padding-left:0}
+html:not(:lang(ja)) #card h2{letter-spacing:.02em}
+html:not(:lang(ja)) #card button{letter-spacing:.02em}
+#card .shrines .acts{display:block;font-size:13px;opacity:.85}
+html:not(:lang(ja)) #card .sub{letter-spacing:.02em}
