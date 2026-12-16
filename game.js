@@ -33,17 +33,24 @@ function fbm(x, y, oct = 4, P = 0) { let s = 0, a = 0.5, f = 1, n = 0; for (let 
 // ================================================================ renderer
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1.25 : 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 app.appendChild(renderer.domElement);
+// if the GPU drops the context (low memory on phones), pause drawing instead of freezing; three re-uploads everything on restore
+let glLost = false, glLostTimer = 0;
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); glLost = true;
+  glLostTimer = setTimeout(() => { if (glLost && confirm('描画が止まりました。再読み込みしますか？')) location.reload(); }, 4000);
+}, false);
+renderer.domElement.addEventListener('webglcontextrestored', () => { glLost = false; clearTimeout(glLostTimer); }, false);
 const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 6000);
 // ---- post-processing: MSAA HDR target -> ground-contact ambient occlusion -> soft bloom -> tone map -> grade
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LOW ? 2 : 4 }));
 const renderPass = new RenderPass(null, camera); composer.addPass(renderPass);
 let gtao = null;
 if (!LOW) {
@@ -601,6 +608,15 @@ const PARTS = [
   ['head', 'head', 'skin', (R) => R.head], ['neck', 'neck', 'skin', (R) => R.head], ['face', 'face', 'eye', (R) => R.head],
   ['hair', 'hair', 'hair', (R) => R.head], ['band', 'band', 'cloth', (R) => R.head],
 ];
+const _E = new THREE.Euler(), _Q = new THREE.Quaternion(), _UP = new THREE.Vector3(), _UP0 = new THREE.Vector3();
+// sit a rider astride a めどでこ pole (a -> b, axis points in log space, shifted by off): face up the pole, seat on its surface
+function seatMedo(p, a, b, t, off = 0) {
+  const d = b.clone().sub(a).normalize(), q = a.clone().lerp(b, t); q.y += off;
+  const up = V(0, 1, 0).addScaledVector(d, -d.y).normalize(), x = up.clone().cross(d);
+  const rad = 0.19 - 0.06 * t; // the pole tapers 0.19 -> 0.13
+  const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, d));
+  Object.assign(p, { x: q.x + up.x * rad, y: q.y + up.y * rad, z: q.z + up.z * rad, pitch: e.x, yaw: e.y, roll: e.z, roll0: e.z, rad, lean: 0.4 });
+}
 const SKINS = ['#e3b893', '#d9a982', '#eec7a4', '#c9946c'];
 class People {
   constructor(n, { shadow = true, stride = 1, lod = shadow ? 'hi' : 'lo' } = {}) {
@@ -634,7 +650,13 @@ class People {
     for (let i = f; i < this.n; i += st) {
       const p = this.ps[i];
       if (p.hidden) { for (const k in this.m) this.m[k].setMatrixAt(i, this.zero); if (p.gohei) p.gohei.visible = false; continue; }
-      R.base.position.set(p.x, p.y, p.z); R.base.rotation.set(p.pitch, p.yaw, p.roll); R.base.scale.setScalar(p.s);
+      R.base.rotation.set(p.pitch, p.yaw, p.roll); R.base.scale.setScalar(p.s);
+      R.base.position.set(p.x, p.y, p.z);
+      if (p.rad) { // a rider leans by rolling round the log's axis (not the seat), so the body slides round the log instead of sinking into it
+        _UP0.set(0, 1, 0).applyQuaternion(_Q.setFromEuler(_E.set(p.pitch, p.yaw, p.roll0 || 0)));
+        _UP.set(0, 1, 0).applyQuaternion(R.base.quaternion);
+        R.base.position.addScaledVector(_UP, p.rad * p.s).addScaledVector(_UP0, -p.rad * p.s);
+      }
       pose(p);
       R.base.updateMatrixWorld(true);
       for (const [, key, , node] of PARTS) this.m[key].setMatrixAt(i, node(R).matrixWorld);
@@ -654,7 +676,7 @@ function pose(p) {
     case 'clap': { const s = Math.abs(Math.sin(ph * 1.5)); sLx = sRx = -1.1; sLz = 0.45 - s * 0.35; sRz = -0.45 + s * 0.35; eL = eR = -1.2; break; }
     case 'wave': { sRx = -2.75; sRz = -0.2 + Math.sin(ph * 1.6) * 0.45; eR = -0.25; sLz = 0.18; break; }
     case 'sit': { hipY = 0.18; sLx = sRx = -0.55; sLz = 0.45; sRz = -0.45; eL = eR = -0.55; lean = 0.22; break; }
-    case 'sitwave': { hipY = 0.18; sLx = -0.55; sLz = 0.45; eL = -0.55; sRx = -2.75; sRz = -0.2 + Math.sin(ph * 2.2) * 0.5; eR = -0.3; lean = 0.02; break; }
+    case 'sitwave': { hipY = 0.18; sLx = -0.55; sLz = 0.45; eL = -0.55; sRx = -2.6; sRz = -0.25 + Math.sin(ph * 1.3) * 0.3; eR = -0.3; lean = 0.02; break; }
     case 'hold': { hipY = 0.17; sLx = sRx = -1.35; sLz = 0.32; sRz = -0.32; eL = eR = -1.05; lean = 0.55; break; }
     case 'teeter': { // losing balance: legs clamp the log, arms windmill
       hipY = 0.18;
@@ -663,6 +685,11 @@ function pose(p) {
     case 'swim': { lean = 1.35; sLx = -2.2 + Math.sin(ph) * 1.0; sRx = -2.2 - Math.sin(ph) * 1.0; eL = eR = -0.3; hLx = Math.sin(ph * 2) * 0.3; hRx = -hLx; break; }
     case 'fall': { sLx = -2.4; sRx = -2.0; sLz = 1.1; sRz = -1.1; eL = eR = -0.4; hLx = -0.8; kL = 1.0; hRx = 0.4; kR = 0.3; hLz = 0.3; hRz = -0.3; break; }
     default: break;
+  }
+  if (p.smooth) { // the player's arms ease between poses instead of snapping (keeps the 御幣 from jumping about)
+    const a = p._arm || (p._arm = [sLx, sLz, sRx, sRz, eL, eR, lean]), tg = [sLx, sLz, sRx, sRz, eL, eR, lean];
+    for (let i = 0; i < 7; i++) a[i] += (tg[i] - a[i]) * 0.18;
+    [sLx, sLz, sRx, sRz, eL, eR, lean] = a;
   }
   const seated = p.pose === 'sit' || p.pose === 'sitwave' || p.pose === 'hold' || p.pose === 'teeter';
   let kzL = 0, kzR = 0;
@@ -690,8 +717,8 @@ function makeGohei() { // 御幣
   const zz = [[0, 0], [0.16, 0], [0.16, -0.14], [0.06, -0.14], [0.06, -0.3], [0.2, -0.3], [0.2, -0.46], [0.08, -0.46], [0.08, -0.62], [0.22, -0.62], [0.22, -0.8], [0.12, -0.8], [0.12, -0.64], [-0.02, -0.64], [-0.02, -0.48], [0.1, -0.48], [0.1, -0.32], [-0.04, -0.32], [-0.04, -0.16], [0, -0.16]];
   shape.moveTo(...zz[0]); for (const [x, y] of zz.slice(1)) shape.lineTo(x, y);
   const pg = new THREE.ShapeGeometry(shape);
-  const pm = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.6, emissive: 0x2a2a2a });
-  for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(pg, pm); m.position.set(0, 1.1, 0); m.rotation.set(0.15, k * Math.PI / 3, 0); m.scale.setScalar(0.95); g.add(m); }
+  const pm = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x111111 });
+  for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(pg, pm); m.position.set(0, 1.1, 0); m.rotation.set(0.06, k * Math.PI + 0.25, 0); m.scale.setScalar(0.8); g.add(m); } // two zigzag 紙垂, one each side
   g.matrixAutoUpdate = false;
   return g;
 }
@@ -927,10 +954,12 @@ const Snd = {
     this.voices(t, 1.0, 0.75 * vol, 16, [400, 470], [740, 840], { rise: 1.25, end: 1.3, spread: 0.12 });
     this.voices(t + 0.05, 0.9, 0.4 * vol, 8, [380, 450], [720, 800], { lo: 160, hi: 270, rise: 1.2, end: 1.25 });
   },
-  sigh(vol = 1) { // 落ちた… the crowd's falling 「アーー…」
-    if (!this.ok()) return; const t = this.ac.currentTime + 0.15;
-    this.voices(t, 2.0, 0.85 * vol, 18, [780, 640], [1250, 1080], { rise: 1.05, end: 0.62, spread: 0.18 });
-    this.voices(t + 0.05, 1.8, 0.45 * vol, 8, [760, 620], [1300, 1100], { lo: 160, hi: 270, rise: 1.04, end: 0.65 });
+  sigh(vol = 1, delay = 0.15) { // 落ちた… the crowd's falling 「アーー…」
+    if (!this.ok()) return; const t = this.ac.currentTime + delay;
+    if (vol >= 1) Music.duck(3.5); // the whole crowd groans: hold the bed down so it carries
+    this.voices(t, 2.6, 1.25 * vol, 22, [800, 620], [1250, 1050], { rise: 1.05, end: 0.6, spread: 0.2 });
+    this.voices(t + 0.05, 2.3, 0.7 * vol, 10, [780, 600], [1300, 1080], { lo: 160, hi: 270, rise: 1.04, end: 0.62 });
+    this.noise(t, 2.0, 1000, 0.05 * vol, 'bandpass', 0.6);
   },
   kachidoki(delay = 0, vol = 1) { // 勝鬨「エイ、エイ、オーッ！」 (a leader calls, everyone answers)
     if (!this.ok()) return; const t = this.ac.currentTime + delay;
@@ -1071,7 +1100,7 @@ const Music = {
     this.amb.river.gain.setTargetAtTime(m.river * (0.85 + 0.3 * vnoise(t * 0.6, 1)), t, 0.4);
     this.amb.wind.gain.setTargetAtTime((m.wind + this.extraWind) * (0.6 + 0.8 * vnoise(t * 0.3, 5)), t, 0.5);
   },
-  horn(vol, pan, calls = Math.random() < 0.5 ? [0.55, 0.55, 1.7] : [0.8, 1.9]) { // 「ブォ〜、ブォ〜、ブォオオ〜」, muffled with distance
+  horn(vol, pan, calls = [rand(2.2, 3)]) { // one long low 「ブォーーー」, muffled with distance
     const ac = Snd.ac, lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500 + vol * 1500;
     let dest = lp;
     if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; lp.connect(p).connect(Snd.master); } else lp.connect(Snd.master);
@@ -1105,29 +1134,21 @@ const Music = {
     const ng = ac.createGain(); ng.gain.setValueAtTime(0.12 * v, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
     n.connect(f).connect(ng).connect(this.bus); n.start(t, Math.random()); n.stop(t + 0.04);
   },
-  horagai(t, dur, v = 1, short = false, dest = null) { // 法螺貝: brassy conch call, fundamental -> overblown octave -> falling tail
-    const ac = Snd.ac, f0 = 174.6, d = Math.max(1.2, dur);
-    const freq = (o, mul) => {
-      const p = o.frequency;
-      p.setValueAtTime(f0 * mul * 0.86, t); p.exponentialRampToValueAtTime(f0 * mul, t + 0.2);
-      p.setValueAtTime(f0 * mul, t + Math.max(0.25, d - 0.3)); p.exponentialRampToValueAtTime(f0 * mul * 0.9, t + d + 0.25);
-    };
-    const o1 = ac.createOscillator(); o1.type = 'sawtooth'; freq(o1, 1);
-    const o2 = ac.createOscillator(); o2.type = 'square'; freq(o2, 1.003);
-    const lfo = ac.createOscillator(); lfo.frequency.value = 4.3; const lg = ac.createGain(); lg.gain.value = 2.2;
-    lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
-    const mix = ac.createGain(); mix.gain.value = 1; const m2 = ac.createGain(); m2.gain.value = 0.45;
+  horagai(t, dur, v = 1, short = false, dest = null) { // 法螺貝: one low, steady 「ブォーーー」 — fixed pitch, fixed tone colour
+    const ac = Snd.ac, f0 = 98, d = Math.max(1.2, dur);
+    const o1 = ac.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = f0;
+    const o2 = ac.createOscillator(); o2.type = 'square'; o2.frequency.value = f0; o2.detune.value = 4;
+    const mix = ac.createGain(); const m2 = ac.createGain(); m2.gain.value = 0.45;
     o1.connect(mix); o2.connect(m2).connect(mix);
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2;
-    lp.frequency.setValueAtTime(500, t); lp.frequency.linearRampToValueAtTime(1500, t + 0.35); lp.frequency.setValueAtTime(1500, t + d * 0.85); lp.frequency.linearRampToValueAtTime(400, t + d + 0.25);
-    const fm = ac.createBiquadFilter(); fm.type = 'peaking'; fm.frequency.value = 700; fm.Q.value = 1.2; fm.gain.value = 8;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9; lp.frequency.value = 900;
+    const fm = ac.createBiquadFilter(); fm.type = 'peaking'; fm.frequency.value = 450; fm.Q.value = 1.2; fm.gain.value = 6;
     const g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * v, t + 0.3); g.gain.setValueAtTime(0.13 * v, t + d * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2 * v, t + 0.25); g.gain.setValueAtTime(0.2 * v, t + d - 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
     mix.connect(lp).connect(fm).connect(g).connect(dest || this.bus); if (dest) g.connect(Snd.echoBus());
-    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; n.loop = true; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.8;
-    const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.025 * v, t + 0.15); ng.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+    const n = ac.createBufferSource(); n.buffer = Snd.nbuf; n.loop = true; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 600; nf.Q.value = 0.8;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.02 * v, t + 0.2); ng.gain.exponentialRampToValueAtTime(0.0001, t + d);
     n.connect(nf).connect(ng).connect(dest || this.bus);
-    for (const x of [o1, o2, lfo, n]) { x.start(t); x.stop(t + d + 0.35); }
+    for (const x of [o1, o2, n]) { x.start(t); x.stop(t + d + 0.05); }
   },
   blast(dur = 2.4, v = 1.3, delay = 0) { if (this.bus && Snd.ok()) this.horagai(Snd.ac.currentTime + 0.05 + delay, dur, v, false, Snd.master); },
 };
@@ -1263,7 +1284,6 @@ class Rider {
 // ================================================================ stages
 const game = { shrine: 'kami', results: [], order: [], idx: 0 };
 const LYRICS = ['奥山の 大木 お願いだぁ〜', '氏子の皆様 お願いだぁ〜', '曳き出す御柱 お願いだぁ〜', '天下の大祭 お願いだぁ〜', '山の神様 お願いだぁ〜'];
-const CTL_SHORT = '<kbd>←</kbd><kbd>→</kbd> 体重をかけて立て直す　<kbd>スペース</kbd>長押し しがみつく（スマホは画面の左右・中央）';
 const HOWTO = `<h2>遊び方</h2>
   <p>あなたは御柱にまたがる「乗り手」。曳かれ、滑り、川を渡り、建ち上がる御柱の上で、最後まで<b>振り落とされない</b>ことを目指します。</p>
   <h3>操作</h3>
@@ -1274,7 +1294,7 @@ const HOWTO = `<h2>遊び方</h2>
   <p>ゲージはありません。体勢は画面で読み取ります。</p>
   <ul><li><b>傾き</b>：乗り手の体と視界（地平線）が一緒に傾く。逆へ体重をかけて戻す</li>
   <li><b>危ない</b>：腕をばたつかせ、画面の色が抜けて縁が赤く脈打つ。観衆が「オー…！」とどよめく</li>
-  <li><b>大揺れの前</b>：拍子木が鳴り、仲間が「来るぞ！」と叫んで柱に抱きつき、柱が震え出す</li>
+  <li><b>大揺れの前</b>：拍子木が鳴り、仲間が柱に抱きつき、柱が震え出す</li>
   <li><b>力の限界</b>：しがみつき続けると腕が震え、視界が暗く狭まる。離すと回復する</li></ul>
   <h3>得点</h3>
   <table><tr><td>進んだ距離</td><td>最大 500 点</td></tr>
@@ -1290,7 +1310,7 @@ const HOWTO = `<h2>遊び方</h2>
   <table><tr><td>山出し</td><td>曳き綱に引かれて進む御柱で、段差や急な曳きに耐える</td></tr>
   <tr><td>木落し</td><td>坂の上で待ち、押し出されたら一気に滑り落ちる（下社は急坂）</td></tr>
   <tr><td>川越し</td><td>上社のみ。冷たい宮川へ突っ込み、岩を越えて対岸へ（水中は力が回復しにくい）</td></tr>
-  <tr><td>建御柱</td><td>先端に乗ったまま、ワイヤーで垂直まで建ち上がる</td></tr></table>
+  <tr><td>建御柱</td><td>先端に乗ったまま、ワイヤーで垂直まで建ち上がる。立つほど力の消耗が激しい。建ち切ったら天辺で御幣を振れ</td></tr></table>
   <p><b>上社</b>は4幕、めどでこにまたがって乗ります。<b>下社</b>は3幕、名物の急坂の木落しで先頭に乗ります。称号は1幕あたりの平均点で決まり、自己ベストは上社・下社ごとに記録されます。</p>
   <div class="row"><button data-act="back">戻る</button></div>`;
 
@@ -1300,8 +1320,7 @@ class Stage {
     this.build();
     this.phase = 'intro'; this.t = 0; input.mode = 'A'; Music.set('intro'); Music.extraWind = 0;
     const d = this.info();
-    showCard(`<h2>${d.no}　${d.title}<span class="kana">${d.kana}</span></h2>${d.desc.map((p) => `<p>${p}</p>`).join('')}
-      <div class="ctl">${CTL_SHORT}${d.extra ? '<br>' + d.extra : ''}</div>
+    showCard(`<h2>${d.no}　${d.title}<span class="kana">${d.kana}</span></h2>
       <div class="row"><button data-act="go">乗り込む</button></div>`, { go: () => this.begin() });
   }
   begin() { if (this.phase !== 'intro') return; hideCard(); this.phase = 'play'; this.pt = 0; Music.blast(1.9); Snd.warcry(1.7); Music.swell(0.8); Music.set(this.mood || 'yamadashi'); this.start(); }
@@ -1344,7 +1363,7 @@ class Stage {
     this.rg = group; this.rp = ppl; this.ri = idx; this.ground = ground;
     this.R = new Rider(); this.fallBody = null; this.fallT = 0; this.progAtFall = 0;
     const p = ppl.ps[idx]; p.hidden = false;
-    p.gohei = makeGohei(); group.add(p.gohei);
+    p.gohei = makeGohei(); group.add(p.gohei); p.smooth = true;
     ppl.color(idx, '#b3242a', '#f2efe6', { obi: '#f2efe6', band: '#f6f4ee', skin: '#e3b893', hair: '#141110' });
     this.fallenP = new People(12); this.fallenP.ps.forEach((q) => (q.hidden = true)); this.scene.add(this.fallenP.group);
     this.npc = []; for (let i = 0; i < ppl.n; i++) if (i !== idx && !ppl.ps[i].hidden) this.npc.push(i);
@@ -1367,7 +1386,7 @@ class Stage {
     const warn = active && !R.fallen && R.upcoming(this.pt); // co-riders grab the log when they see a jolt coming
     for (const i of this.npc) {
       const q = this.rp.ps[i]; if (q.pose0 === undefined) q.pose0 = q.pose;
-      q.pose = warn ? 'hold' : q.pose0; q.ph += dt * 3; q.roll = Math.sin(this.t * 2 + i) * 0.04 + R.b * 0.15;
+      q.pose = warn ? 'hold' : q.pose0; q.ph += dt * 3; q.roll = (q.roll0 || 0) + Math.sin(this.t * 2 + i) * 0.04 + R.b * 0.15;
     }
     if (R.fallen && play) { this.fallT += dt; if (this.fallT > 2.8) this.finish(); }
     this.fallTick(dt);
@@ -1380,7 +1399,7 @@ class Stage {
     const o = this.rg.localToWorld(V()), sd = this.rg.localToWorld(V(-Math.sign(this.R.b || 1), 0, 0)).sub(o).normalize();
     const vel = this.velocity().multiplyScalar(0.7).addScaledVector(sd, rand(3, 4.5)).add(V(0, rand(2.5, 4), 0));
     this.fallBody = this.spawnFallen(w, vel, '#b3242a', '#f2efe6');
-    Snd.scream(); Snd.sigh(1.1); Music.set('fallen'); popText('振り落とされた！', '#ff8a7a', 50);
+    Snd.scream(); Snd.sigh(1.3, 0.55); Music.set('fallen'); popText('振り落とされた！', '#ff8a7a', 50);
   }
   spawnFallen(w, vel, top, pants) {
     const i = this.fallData.length, f = this.fallenP.ps[i]; if (!f) return null;
@@ -1393,7 +1412,7 @@ class Stage {
     const w = this.rg.localToWorld(V(p.x, p.y + 0.7, p.z)), o = this.rg.localToWorld(V());
     const sd = this.rg.localToWorld(V(pick([-1, 1]), 0, 0)).sub(o).normalize();
     this.spawnFallen(w, this.velocity().multiplyScalar(0.6).addScaledVector(sd, rand(2.5, 4)).add(V(0, rand(2, 3.5), 0)), '#efece2', '#1b2230');
-    popText('仲間が落ちた！', '#ffc0a0', 30, 0.3); Snd.sigh(0.5);
+    popText('仲間が落ちた！', '#ffc0a0', 30, 0.3); Snd.sigh(0.6);
   }
   fallTick(dt) {
     if (!this.fallenP) return;
@@ -1434,8 +1453,6 @@ class Stage {
     const w = Math.min(420, VW - 40), x = (VW - w) / 2;
     panel(x - 10, 62, w + 20, 34); bar(x, 72, w, 14, prog, '#e8b64c'); txt(label, x + w / 2, 79, 13, '#fff', 'center', FONT_G, 3);
     if (this.phase !== 'play' || R.fallen) return;
-    const j = R.upcoming(this.pt);
-    if (j) this.shout(j, clamp((j.t - this.pt) / 1.25, 0, 1));
     if (input.touch) {
       const bw = Math.min(110, VW * 0.24), bh = 58, yb = VH - bh - 18;
       hc.globalAlpha = 0.55;
@@ -1448,25 +1465,6 @@ class Stage {
       txt('←  →  体重をかけて立て直す　　スペース長押し  しがみつく', VW / 2, VH - 26, Math.min(16, VW / 40), '#fff', 'center', FONT_G, 3);
       hc.globalAlpha = 1;
     }
-  }
-  shout(j, f) { // speech bubble from the nearest co-rider (or the crowd) before a jolt
-    let at = null, best = 1e9;
-    const pp = this.rp.ps[this.ri];
-    for (const i of this.npc) { const q = this.rp.ps[i]; if (q.hidden) continue; const d = Math.hypot(q.x - pp.x, q.y - pp.y, q.z - pp.z); if (d < best) { best = d; at = q; } }
-    let x = VW / 2, y = Math.min(150, VH * 0.22);
-    if (at) {
-      const w = this.rg.localToWorld(V(at.x, at.y + 1.55, at.z)).project(camera);
-      if (w.z < 1 && Math.abs(w.x) < 0.9 && Math.abs(w.y) < 0.9) { x = (w.x * 0.5 + 0.5) * VW; y = (-w.y * 0.5 + 0.5) * VH; }
-    }
-    const text = `来るぞ！${j.label}だ！`, size = Math.min(20, VW / 26), pop = 1 + Math.max(0, 0.15 - (1 - f)) * 2;
-    hc.font = `bold ${size}px ${FONT_M}`; const tw = hc.measureText(text).width, bw = tw + 26, bh = size + 18;
-    const bx = clamp(x - bw / 2, 8, VW - bw - 8), by = clamp(y - bh - 22, 70, VH - bh - 90);
-    hc.save(); hc.translate(bx + bw / 2, by + bh / 2); hc.scale(pop, pop); hc.translate(-(bx + bw / 2), -(by + bh / 2));
-    hc.fillStyle = 'rgba(255,252,240,.95)'; rrect(bx, by, bw, bh, bh / 2); hc.fill();
-    hc.beginPath(); hc.moveTo(clamp(x, bx + 14, bx + bw - 14) - 8, by + bh - 1); hc.lineTo(clamp(x, bx + 6, bx + bw - 6), by + bh + 16); hc.lineTo(clamp(x, bx + 14, bx + bw - 14) + 8, by + bh - 1); hc.fill();
-    hc.strokeStyle = '#6a1010'; hc.lineWidth = 2; rrect(bx, by, bw, bh, bh / 2); hc.stroke();
-    txt(text, bx + bw / 2, by + bh / 2 + 1, size, '#7a1212', 'center', FONT_M, 0);
-    hc.restore();
   }
   result() {
     const R = this.R, ok = !R.fallen, prog = ok ? 1 : this.progAtFall, clean = ok && R.hit === 0;
@@ -1523,9 +1521,9 @@ class Yamadashi extends Stage {
     const log = this.log = makeLog({ kami }); log.position.y = log.userData.r; cv.add(log);
     const r = log.userData.r;
     const riders = this.riders = new People(12); let k = 0, player = -1;
-    const seat = (x, y, z) => { Object.assign(riders.ps[k], { x, y, z, pose: 'sit' }); riders.color(k, pick(['#efece2', '#efece2', '#1d3a7a']), '#1b2230'); return k++; };
+    const seat = (x, y, z) => { Object.assign(riders.ps[k], { x, y, z, pose: 'sit', rad: r }); riders.color(k, pick(['#efece2', '#efece2', '#1d3a7a']), '#1b2230'); return k++; };
     for (const z of [-5, -2.2, 0.6, 3.4]) seat(0, r * 2, z);
-    if (kami) { for (const [a, b] of log.userData.anchors.medo) for (const t of a.z > 0 ? [0.5, 0.82] : [0.7]) { const q = a.clone().lerp(b, t), i = seat(q.x, q.y + r - 0.08, q.z); if (player < 0 && a.x > 0 && a.z > 0 && t === 0.5) player = i; } }
+    if (kami) { for (const [a, b] of log.userData.anchors.medo) for (const t of a.z > 0 ? [0.5, 0.82] : [0.7]) { const i = seat(0, 0, 0); seatMedo(riders.ps[i], a, b, t, r); if (player < 0 && a.x > 0 && a.z > 0 && t === 0.5) player = i; } }
     else player = seat(0, r * 2, 6.2);
     for (let i = k; i < riders.n; i++) riders.ps[i].hidden = true;
     cv.add(riders.group);
@@ -1611,9 +1609,9 @@ class Kiotoshi extends Stage {
     const log = this.log = makeLog({ kami }); lg.add(log);
     const r = log.userData.r;
     const riders = this.riders = new People(10); let k = 0, player = -1;
-    const seat = (x, y, z) => { Object.assign(riders.ps[k], { x, y, z, pose: 'sit' }); riders.color(k, pick(['#efece2', '#1d3a7a', '#a8232a']), '#1b2230'); return k++; };
+    const seat = (x, y, z) => { Object.assign(riders.ps[k], { x, y, z, pose: 'sit', rad: r }); riders.color(k, pick(['#efece2', '#1d3a7a', '#a8232a']), '#1b2230'); return k++; };
     for (const z of kami ? [-5, -2, 1, 4] : [-6.4, -4.6, -2.8, -1, 0.8, 2.6, 4.4]) seat(0, r, z);
-    if (kami) { for (const [aa, bb] of log.userData.anchors.medo) if (aa.z > 0) for (const t of [0.5, 0.82]) { const q = aa.clone().lerp(bb, t), i = seat(q.x, q.y - 0.08, q.z); if (player < 0 && aa.x > 0 && t === 0.5) player = i; } }
+    if (kami) { for (const [aa, bb] of log.userData.anchors.medo) if (aa.z > 0) for (const t of [0.5, 0.82]) { const i = seat(0, 0, 0); seatMedo(riders.ps[i], aa, bb, t); if (player < 0 && aa.x > 0 && t === 0.5) player = i; } }
     else player = seat(0, r, 6.3);
     for (let i = k; i < riders.n; i++) riders.ps[i].hidden = true;
     lg.add(riders.group);
@@ -1750,8 +1748,8 @@ class Kawagoshi extends Stage {
     const log = this.log = makeLog({ kami: true }); lg.add(log);
     const r = log.userData.r;
     const riders = this.riders = new People(9); let k = 0, player = -1;
-    for (const z of [-5, -2, 1, 4]) { Object.assign(riders.ps[k], { x: 0, y: r, z, pose: 'sit' }); riders.color(k, '#efece2', '#1b2230'); k++; }
-    for (const [aa, bb] of log.userData.anchors.medo) { const q = aa.clone().lerp(bb, aa.z > 0 ? 0.5 : 0.7); Object.assign(riders.ps[k], { x: q.x, y: q.y - 0.08, z: q.z, pose: 'sit' }); riders.color(k, '#a8232a', '#efece2'); if (player < 0 && aa.x > 0 && aa.z > 0) player = k; k++; }
+    for (const z of [-5, -2, 1, 4]) { Object.assign(riders.ps[k], { x: 0, y: r, z, pose: 'sit', rad: r }); riders.color(k, '#efece2', '#1b2230'); k++; }
+    for (const [aa, bb] of log.userData.anchors.medo) { Object.assign(riders.ps[k], { pose: 'sit' }); seatMedo(riders.ps[k], aa, bb, aa.z > 0 ? 0.5 : 0.7); riders.color(k, '#a8232a', '#efece2'); if (player < 0 && aa.x > 0 && aa.z > 0) player = k; k++; }
     for (; k < riders.n; k++) riders.ps[k].hidden = true;
     lg.add(riders.group);
     const sw = this.swim = new People(14); this.swimOff = [];
@@ -2020,6 +2018,12 @@ function showTitle() {
 // ================================================================ loop
 let last = performance.now();
 function frame(now) {
+  requestAnimationFrame(frame); // schedule first: one bad frame must never stop the game
+  if (glLost) { last = now; return; }
+  try { step(now); } catch (e) { console.error(e); }
+  input.hit.A = input.hit.L = input.hit.R = false;
+}
+function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   SKY_MAT.uniforms.time.value = now / 1000;
   if (cur) {
@@ -2035,8 +2039,6 @@ function frame(now) {
     if (cur.phase === 'play' || cur.phase === 'result') cur.hud(dt);
     drawPops(dt);
   }
-  input.hit.A = input.hit.L = input.hit.R = false;
-  requestAnimationFrame(frame);
 }
 const qs = QS;
 if (qs.get('shrine') === 'shimo') game.shrine = 'shimo';
