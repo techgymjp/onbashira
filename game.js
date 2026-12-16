@@ -40,9 +40,9 @@ function fbm(x, y, oct = 4, P = 0) { let s = 0, a = 0.5, f = 1, n = 0; for (let 
 // ================================================================ renderer
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1.25 : 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1 : 1.75)); // phones: the 3D view at CSS resolution (MSAA keeps edges clean); the HUD stays sharp
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 app.appendChild(renderer.domElement);
@@ -98,7 +98,7 @@ const hc = hud.getContext('2d');
 let VW = 1, VH = 1, HD = 1;
 function resize() {
   VW = window.innerWidth; VH = window.innerHeight;
-  renderer.setSize(VW, VH); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); GRADE.uniforms.aspect.value = VW / VH;
+  renderer.setSize(VW, VH); if (!LOW) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); } GRADE.uniforms.aspect.value = VW / VH;
   camera.aspect = VW / VH; BASE_FOV = VW < VH ? 72 : 52; camera.fov = BASE_FOV; camera.updateProjectionMatrix();
   HD = Math.min(window.devicePixelRatio || 1, 2);
   hud.width = Math.round(VW * HD); hud.height = Math.round(VH * HD);
@@ -457,7 +457,7 @@ function baseScene({ near = 220, far = 2600 } = {}) {
   s.userData.sky = makeSkyMesh(); s.add(s.userData.sky);
   s.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4030, 0.35));
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  sun.castShadow = true; sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   const sc = sun.shadow.camera; sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 1; sc.far = 300;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
   s.add(sun, sun.target); s.userData.sun = sun;
@@ -628,6 +628,8 @@ function seatMedo(p, a, b, t, off = 0) {
 const SKINS = ['#e3b893', '#d9a982', '#eec7a4', '#c9946c'];
 class People {
   constructor(n, { shadow = true, stride = 1, lod = shadow ? 'hi' : 'lo' } = {}) {
+    if (LOW && !shadow) n = Math.ceil(n * 0.5); // phones: thinner background crowd
+    if (LOW && n > 30) shadow = false; // phones: only the riders and nearby figures cast shadows
     this.n = n; this.stride = stride; this.frame = 0; this.first = true;
     this.group = new THREE.Group(); this.m = {};
     for (const [geo, key, mat] of PARTS) {
@@ -833,6 +835,7 @@ function fence(scene, x, z0, z1, fy) {
   if (pts.length > 1) { const r = new Rope(scene, 0.022, LINE_MAT); r.set(pts); }
 }
 function crowdAlong(ppl, list) {
+  if (list.length > ppl.n) { const k = list.length / ppl.n; list = Array.from({ length: ppl.n }, (_, i) => list[Math.floor(i * k)]); } // keep the crowd spread over the whole course
   list.forEach((q, i) => {
     if (i >= ppl.n) return;
     const p = ppl.ps[i]; Object.assign(p, q);
@@ -937,6 +940,7 @@ const Snd = {
     return (this.echo = inp);
   },
   voices(t0, dur, vol, n, F1, F2, { rise = 1.06, end = 0.92, lo = 95, hi = 200, spread = 0.09 } = {}) { // n men singing one vowel; F1/F2 = [start, end] formants
+    if (LOW) n = Math.max(4, Math.round(n * 0.5)); // phones: half the singers (the level is normalised by √n, so it sounds as full)
     const ac = this.ac, out = ac.createGain(); out.gain.value = vol; out.connect(this.master); out.connect(this.echoBus());
     const fm = (F, q, g) => { const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(F[0], t0); f.frequency.linearRampToValueAtTime(F[1] ?? F[0], t0 + dur * 0.8); const gg = ac.createGain(); gg.gain.value = g; f.connect(gg).connect(out); return f; };
     const a = fm(F1, 4, 1.0), b = fm(F2, 6, 0.55), body = fm([F1[0] * 0.45, (F1[1] ?? F1[0]) * 0.45], 1.2, 0.35);
@@ -2117,6 +2121,14 @@ function frame(now) {
   try { step(now); } catch (e) { console.error(e); }
   input.hit.A = input.hit.L = input.hit.R = false;
 }
+// phones skip the GRADE pass: the same vignette, danger pulse and exhausted tunnel vision as 2D gradients on the HUD
+function gradeHud(danger, fatigue, time) {
+  const cx = VW / 2, cy = VH / 2, R = VH; // the shader measures radius in screen heights
+  const ring = (r0, r1, rgb, a) => { if (a < 0.01) return; const g = hc.createRadialGradient(cx, cy, r0 * R, cx, cy, r1 * R); g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(1, `rgba(${rgb},${Math.min(1, a)})`); hc.fillStyle = g; hc.fillRect(0, 0, VW, VH); };
+  ring(0.45, 1.05, '0,0,0', 0.22);
+  ring(0.22, 0.85, '128,8,5', danger * (0.55 + 0.25 * Math.sin(time * 11)));
+  ring(0.12, 0.75, '0,0,0', fatigue * 0.9);
+}
 function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   SKY_MAT.uniforms.time.value = now / 1000;
@@ -2128,8 +2140,9 @@ function step(now) {
     GRADE.uniforms.fatigue.value = damp(GRADE.uniforms.fatigue.value, vis.fatigue, 4, dt);
     Music.danger = vis.danger;
     renderPass.scene = cur.scene; if (gtao) gtao.scene = cur.scene;
-    composer.render(dt);
+    if (LOW) renderer.render(cur.scene, camera); else composer.render(dt);
     hc.setTransform(HD, 0, 0, HD, 0, 0); hc.clearRect(0, 0, VW, VH);
+    if (LOW) gradeHud(GRADE.uniforms.danger.value, GRADE.uniforms.fatigue.value, now / 1000);
     if (cur.phase === 'play' || cur.phase === 'result') cur.hud(dt);
     drawPops(dt);
   }
