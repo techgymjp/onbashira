@@ -2121,10 +2121,11 @@ function showFinal() {
   const rows = game.results.map((r) => `<tr><td>${r.title}${r.ok ? '' : t('fell_tag')}</td><td class="s">${t('pts', { n: r.score })}</td></tr>`).join('');
   Snd.rappa(); Music.set('result'); game.screen = 'final';
   showCard(`<h2>${t('final_h')}</h2><table>${rows}</table>${game.retries ? `<p class="note">${t('retries_tag', { n: game.retries })}</p>` : ''}<div class="big">${t('total', { n: total })}</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">${t('new_best')}</b>${best ? t('prev_best', { n: best }) : ''}` : t('best', { n: best })}</p>
-    <div class="rank">${t('rank', { r: rank })}</div><p style="text-align:center">${msg}</p>
+    <div class="rank">${t('rank', { r: rank })}</div><p style="text-align:center">${msg}</p>${playLink()}
     <div class="foot"><div class="row share"><button class="sh" data-act="share">${t('share')}</button><button class="sh x" data-act="x">${t('post_x')}</button></div>
     <div class="row"><button data-act="go">${t('again')}</button><button class="alt" data-act="title">${t('to_title')}</button></div></div>`,
   { banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }), title: once(async () => { await Ads.showInterstitial(); showTitle(); }), share: (b) => shareResult(total, rank, b), x: () => postToX(total, rank) });
+  keepLink(card);
   cur.phase = 'final';
 }
 // ---- sharing the result
@@ -2153,6 +2154,10 @@ Baked.onProgress = () => {
   const b = game.screen === 'title' && card.querySelector('button[data-act=go]'); if (!b) return;
   if (Baked.ready) { b.disabled = false; b.textContent = t('start'); } else b.textContent = soundLabel();
 };
+// link to the Android app on Google Play (web version only)
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=jp.techgym.onbashira';
+const playLink = () => (NATIVE ? '' : `<div class="gplay"><a href="${PLAY_URL}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5v19l17-9.5z" fill="#34a853"/><path d="M4 2.5l10.2 9.5L4 21.5z" fill="#4285f4"/><path d="M14.2 12L21 12.5 4 21.5z" fill="#ea4335"/><path d="M14.2 12L4 2.5 21 12.5z" fill="#fbbc04"/></svg><span>${t('get_play')}</span></a></div>`);
+const keepLink = (root) => root.querySelectorAll('a[target]').forEach((a) => a.addEventListener('click', (e) => e.stopPropagation()));
 function showTitle() {
   if (!(cur instanceof TitleStage)) setStage(new TitleStage());
   Music.set('title'); game.paused = false;
@@ -2167,13 +2172,14 @@ function showTitle() {
         <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>${t('shimo')}</b><span class="acts">${t('acts', { n: 3 })}</span></button>
       </div>
       ${best ? `<p class="note">${t('best', { n: best })}</p>` : ''}
+      ${playLink()}
       <div class="foot"><div class="row"><button data-act="go"${Baked.ready ? '' : ' disabled'}>${Baked.ready ? t('start') : soundLabel()}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
       <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div></div>`,
     { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }),
       howto: () => { game.screen = 'howto'; const back = once(async () => { await Ads.showInterstitial(); render(); }); showCard(HOWTO(), { banner: true, back, go: back }); },
       adprivacy: () => Ads.showPrivacyOptions() });
-    const pl = card.querySelector('.legal a[target]'); if (pl) pl.addEventListener('click', (e) => e.stopPropagation());
+    keepLink(card);
     const sel = card.querySelector('.lang select');
     sel.addEventListener('click', (e) => e.stopPropagation());
     sel.addEventListener('change', async () => { await setLang(sel.value, true); refreshMuteLabel(); render(); });

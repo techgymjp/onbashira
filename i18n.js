@@ -109,6 +109,7 @@ export const JA = {
   retries_tag: '（乗り直し {n} 回）',
   loading_snd: '音を準備中…',
   privacy: 'プライバシーポリシー', ad_settings: '広告の設定',
+  get_play: 'Google Play で手に入れよう',
 };
 
 let dict = JA;

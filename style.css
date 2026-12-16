@@ -87,3 +87,8 @@ html:not(:lang(ja)) #card .sub{letter-spacing:.02em}
   #card .rank{font-size:18px;margin:4px 0}
 }
 #card button:disabled{opacity:.6;cursor:wait}
+#card .gplay{text-align:center;margin:10px 0 2px}
+#card .gplay a{display:inline-flex;align-items:center;gap:8px;padding:7px 16px 7px 12px;border-radius:10px;background:#111;color:#fff;
+  text-decoration:none;font-size:14px;font-weight:bold;border:1px solid #444;line-height:1.2}
+#card .gplay svg{width:20px;height:20px;flex:none}
+@media (max-height:500px){#card .gplay{margin:6px 0 0}#card .gplay a{padding:5px 12px 5px 10px;font-size:13px}}
