@@ -1,0 +1,37 @@
+html,body{margin:0;height:100%;background:#1a1410;overflow:hidden;touch-action:none;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP","Meiryo",sans-serif;color:#fff}
+#app,#app canvas{position:fixed;inset:0;display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+#touch{position:fixed;inset:0}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;background:#1a1410}
+#mute{position:fixed;top:10px;right:10px;z-index:30;background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.4);
+  border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+#card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;width:min(620px,92vw);max-height:90vh;overflow:auto;
+  box-sizing:border-box;padding:26px 30px;border-radius:14px;
+  background:linear-gradient(#f6efe0,#eadcc0);color:#2b1d10;box-shadow:0 12px 40px rgba(0,0,0,.55);
+  border:3px solid #8b1d1d;outline:2px solid #f6efe0;outline-offset:-8px}
+#card.hidden{display:none}
+#card h1,#card h2{font-family:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif;margin:0 0 6px;color:#7a1414}
+#card h1{font-size:clamp(38px,9vw,64px);letter-spacing:.12em;text-align:center}
+#card h2{font-size:clamp(24px,5.5vw,34px);letter-spacing:.08em}
+#card .sub{text-align:center;font-size:14px;color:#6b4a2a;margin-bottom:14px;letter-spacing:.2em}
+#card .kana{font-size:15px;color:#8a6a48;margin-left:8px}
+#card p{line-height:1.75;margin:8px 0;font-size:15px}
+#card .ctl{background:rgba(122,20,20,.08);border-left:4px solid #8b1d1d;padding:8px 12px;margin:12px 0;font-size:14px;line-height:1.7}
+#card kbd{display:inline-block;background:#fff;border:1px solid #b9a07a;border-bottom-width:3px;border-radius:5px;padding:0 6px;font-size:13px;color:#2b1d10}
+#card .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+#card button{font:inherit;font-size:17px;font-weight:bold;padding:10px 22px;border-radius:10px;cursor:pointer;
+  border:2px solid #7a1414;background:#8b1d1d;color:#fff;letter-spacing:.1em}
+#card button.alt{background:#fff8ea;color:#7a1414}
+#card button.sel{background:#7a1414;color:#fff;box-shadow:0 0 0 3px #e8b64c}
+#card .shrines{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#card .shrines button{flex:1 1 220px;text-align:left;font-size:14px;font-weight:normal;letter-spacing:0;line-height:1.6;padding:10px 14px}
+#card .shrines b{font-size:18px}
+#card table{width:100%;border-collapse:collapse;margin:10px 0;font-size:15px}
+#card td{padding:6px 4px;border-bottom:1px dashed #b9a07a}
+#card td.s{text-align:right;font-weight:bold;font-size:17px}
+#card .big{font-size:clamp(30px,7vw,46px);font-weight:bold;text-align:center;color:#7a1414;
+  font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
+#card .rank{text-align:center;font-size:22px;font-weight:bold;margin:4px 0 8px;color:#2b1d10}
+#card .note{font-size:12px;color:#7a6040;text-align:center;margin-top:12px}
