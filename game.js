@@ -1976,9 +1976,26 @@ function showFinal() {
   Snd.rappa(); Music.set('result');
   showCard(`<h2>御柱祭　結果</h2><table>${rows}</table><div class="big">合計 ${total} 点</div><p style="text-align:center">${isNew ? `<b style="color:#8b1d1d">自己ベスト更新！</b>（これまで ${best} 点）` : `自己ベスト ${best} 点`}</p>
     <div class="rank">称号「${rank}」</div><p style="text-align:center">${msg}</p>
+    <div class="row share"><button class="sh" data-act="share">結果をシェア</button><button class="sh x" data-act="x">𝕏 でポスト</button></div>
     <div class="row"><button data-act="go">もう一度</button><button class="alt" data-act="title">タイトルへ</button></div>`,
-  { go: () => { hideCard(); startGame(); }, title: () => showTitle() });
+  { go: () => { hideCard(); startGame(); }, title: () => showTitle(), share: (b) => shareResult(total, rank, b), x: () => postToX(total, rank) });
   cur.phase = 'final';
+}
+// ---- sharing the result
+const shareUrl = () => location.origin + location.pathname;
+function shareText(total, rank) {
+  const where = game.shrine === 'kami' ? '上社' : '下社', all = game.results.every((r) => r.ok);
+  return `御柱祭3Dで${where}の御柱に乗り、${all ? '最後まで振り落とされずに' : ''}${total}点！称号「${rank}」を授かった #御柱祭 #御柱祭3D`;
+}
+function postToX(total, rank) {
+  const u = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText(total, rank))}&url=${encodeURIComponent(shareUrl())}`;
+  window.open(u, '_blank', 'noopener');
+}
+async function shareResult(total, rank, btn) {
+  const text = shareText(total, rank), url = shareUrl();
+  if (navigator.share) { try { await navigator.share({ title: '御柱祭 3D', text, url }); } catch (_) { /* cancelled */ } return; }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); btn.textContent = 'コピーしました'; }
+  catch (_) { postToX(total, rank); }
 }
 class TitleStage extends Yamadashi { init() { this.build(); this.phase = 'intro'; this.t = 0; } hud() { } }
 function showTitle() {

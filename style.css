@@ -23,6 +23,9 @@ html,body{margin:0;height:100%;background:#1a1410;overflow:hidden;touch-action:n
 #card .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 #card button{font:inherit;font-size:17px;font-weight:bold;padding:10px 22px;border-radius:10px;cursor:pointer;
   border:2px solid #7a1414;background:#8b1d1d;color:#fff;letter-spacing:.1em}
+#card .share{margin-top:8px}
+#card button.sh{background:#2b1d10;font-size:15px;padding:8px 18px}
+#card button.sh.x{background:#000}
 #card button.alt{background:#fff8ea;color:#7a1414}
 #card button.sel{background:#7a1414;color:#fff;box-shadow:0 0 0 3px #e8b64c}
 #card .shrines{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
