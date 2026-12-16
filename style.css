@@ -34,4 +34,7 @@ html,body{margin:0;height:100%;background:#1a1410;overflow:hidden;touch-action:n
 #card .big{font-size:clamp(30px,7vw,46px);font-weight:bold;text-align:center;color:#7a1414;
   font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
 #card .rank{text-align:center;font-size:22px;font-weight:bold;margin:4px 0 8px;color:#2b1d10}
+#card h3{font-family:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif;font-size:19px;color:#7a1414;margin:16px 0 4px;border-bottom:1px solid #d8c29a;padding-bottom:2px}
+#card ul{margin:6px 0;padding-left:1.3em;font-size:14px;line-height:1.7}
+#card .shrines button{text-align:center}
 #card .note{font-size:12px;color:#7a6040;text-align:center;margin-top:12px}

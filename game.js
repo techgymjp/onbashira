@@ -67,7 +67,7 @@ const GRADE = new ShaderPass({
       c = mix(c * vec3(0.95, 0.99, 1.05), c * vec3(1.04, 1.0, 0.95), smoothstep(0.15, 0.8, l)); // cool shadows, warm highlights
       c = clamp((c - 0.5) * 1.07 + 0.5, 0.0, 1.0);
       vec2 d = vUv - 0.5; d.x *= aspect; float r = length(d);
-      c *= 1.0 - 0.32 * smoothstep(0.4, 1.0, r);
+      c *= 1.0 - 0.22 * smoothstep(0.45, 1.05, r);
       // losing balance: colour drains and a red pulse closes in from the edges
       float g = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(c, vec3(g), danger * 0.6);
@@ -107,18 +107,18 @@ const SKY_MAT = new THREE.ShaderMaterial({
     float fbm(vec2 p){ float s = 0.0, a = 0.5; for(int i=0;i<5;i++){ s += a*vn(p); p *= 2.03; a *= 0.5; } return s; }
     void main(){
       vec3 d = normalize(vDir); float h = d.y;
-      vec3 zenith = vec3(0.13, 0.32, 0.70);
+      vec3 zenith = vec3(0.16, 0.4, 0.95);
       vec3 col = h > 0.0 ? mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.5)) : mix(horizon, vec3(0.42,0.45,0.47), clamp(-h*3.0, 0.0, 1.0));
       float s = max(dot(d, normalize(sun)), 0.0);
       col += vec3(1.0, 0.85, 0.6) * pow(s, 6.0) * 0.18 + vec3(1.0, 0.95, 0.85) * pow(s, 1200.0) * 12.0;
       if (h > 0.0) {
         vec2 uv = d.xz / (h + 0.12) * 1.3 + vec2(time * 0.004, time * 0.0015);
-        float c = smoothstep(0.52, 0.82, fbm(uv)) * smoothstep(0.0, 0.25, h);
-        float shade = fbm(uv * 1.7 + 4.0);
-        vec3 cc = mix(vec3(0.62, 0.66, 0.72), vec3(1.0), shade) * (1.0 + pow(s, 4.0) * 0.4);
-        col = mix(col, cc, c * 0.85);
+        float c = smoothstep(0.56, 0.86, fbm(uv)) * smoothstep(0.0, 0.25, h);
+        float shade = smoothstep(0.3, 0.8, fbm(uv * 1.7 + 4.0));
+        vec3 cc = mix(vec3(0.78, 0.81, 0.87), vec3(1.3, 1.27, 1.2), shade) * (1.0 + pow(s, 4.0) * 0.5);
+        col = mix(col, cc, c * 0.9);
       }
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(col * 1.3, 1.0);
       #include <colorspace_fragment>
     }`,
 });
@@ -281,14 +281,27 @@ const FOL = {
     }
   }),
   leaf: foliageTex(256, 256, (g, w, h) => {
-    for (let i = 0; i < 1500; i++) {
-      const x = Math.random() * w, y = Math.random() * h, r = rand(4, 9), v = rand(90, 245) | 0, a = rand(0, 6.28);
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = rand(3, 6.5), v = rand(150, 245) | 0, a = rand(0, 6.28);
       for (const ox of [0, -w, w]) for (const oy of [0, -h, h]) {
-        const X = x + ox, Y = y + oy; if (X < -12 || X > w + 12 || Y < -12 || Y > h + 12) continue;
-        g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(X, Y, r, r * 0.5, a, 0, 7); g.fill();
-        g.strokeStyle = `rgba(0,0,0,.35)`; g.lineWidth = 0.8; g.beginPath(); g.moveTo(X - Math.cos(a) * r, Y - Math.sin(a) * r); g.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); g.stroke();
+        const X = x + ox, Y = y + oy; if (X < -10 || X > w + 10 || Y < -10 || Y > h + 10) continue;
+        const gr = g.createLinearGradient(X - Math.cos(a) * r, Y - Math.sin(a) * r, X + Math.cos(a) * r, Y + Math.sin(a) * r);
+        gr.addColorStop(0, `rgb(${v * 0.8 | 0},${v * 0.8 | 0},${v * 0.8 | 0})`); gr.addColorStop(1, `rgb(${v},${v},${v})`);
+        g.fillStyle = gr; g.beginPath(); g.ellipse(X, Y, r, r * 0.55, a, 0, 7); g.fill();
       }
     }
+  }),
+  blossom: foliageTex(256, 256, (g, w, h) => { // clusters of five-petalled cherry flowers, white to pale pink
+    for (let i = 0; i < 1100; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = rand(2.2, 4), rot = rand(0, 6.28), pk = Math.random();
+      for (const ox of [0, -w, w]) for (const oy of [0, -h, h]) {
+        const X = x + ox, Y = y + oy; if (X < -8 || X > w + 8 || Y < -8 || Y > h + 8) continue;
+        g.fillStyle = `rgb(255,${240 - pk * 35 | 0},${246 - pk * 25 | 0})`;
+        for (let k = 0; k < 5; k++) { const a = rot + (k / 5) * 6.28; g.beginPath(); g.ellipse(X + Math.cos(a) * r * 0.7, Y + Math.sin(a) * r * 0.7, r * 0.62, r * 0.42, a, 0, 7); g.fill(); }
+        g.fillStyle = '#f4b6c4'; g.beginPath(); g.arc(X, Y, r * 0.3, 0, 7); g.fill();
+      }
+    }
+    for (let i = 0; i < 160; i++) { g.strokeStyle = 'rgba(70,45,35,.8)'; g.lineWidth = rand(1, 2); const x = rand(0, w), y = rand(0, h); g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(-14, 14), y + rand(-14, 14)); g.stroke(); }
   }),
 };
 function puff(r, detail = 2) { // foliage blob with soft, rounded normals and leaf-card UVs
@@ -404,18 +417,18 @@ function stripMesh(scene, width, z0, z1, nz, fy, mat, cx = 0) {
   const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; scene.add(mesh); return mesh;
 }
 function farRidge(scene, cx, cz, r0 = 650) { // distant mountains with forest / rock / snow bands
-  const size = 6000, n = 200;
+  const size = 6000, n = 300, haze = new THREE.Color('#a7b9cb');
   const g = new THREE.PlaneGeometry(size, size, n, n); g.rotateX(-Math.PI / 2);
   const pa = g.attributes.position, cols = [];
   const cFor = new THREE.Color('#33462c'), cRock = new THREE.Color('#6d6a66'), cSnow = new THREE.Color('#eef2f6'), c = new THREE.Color();
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), z = pa.getZ(i), d = Math.hypot(x, z);
     const ridged = 1 - Math.abs(fbm(x / 520 + 10, z / 520 + 3, 5) * 2 - 1), big = fbm(x / 1400, z / 1400, 3);
-    let h = smooth(r0, r0 + 700, d) * (Math.pow(ridged, 1.6) * 520 + big * 380) - 8;
-    if (z > 1200) h += smooth(1200, 2400, z) * Math.pow(ridged, 2) * 900;
+    let h = smooth(r0 + 400, r0 + 1300, d) * (Math.pow(ridged, 1.6) * 330 + big * 230) - 8;
+    if (z > 1600) h += smooth(1600, 2800, z) * Math.pow(ridged, 2) * 650;
     pa.setY(i, h);
-    const sn = smooth(560, 760, h + fbm(x / 60, z / 60, 2) * 120), rk = smooth(280, 420, h);
-    c.copy(cFor).lerp(cRock, rk).lerp(cSnow, sn); cols.push(c.r, c.g, c.b);
+    const sn = smooth(520, 700, h + fbm(x / 60, z / 60, 2) * 120), rk = smooth(260, 400, h);
+    c.copy(cFor).multiplyScalar(0.8 + fbm(x / 45, z / 45, 3) * 0.45).lerp(cRock, rk).lerp(cSnow, sn).lerp(haze, smooth(900, 2800, d) * 0.75); cols.push(c.r, c.g, c.b);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   g.computeVertexNormals();
@@ -425,7 +438,7 @@ function farRidge(scene, cx, cz, r0 = 650) { // distant mountains with forest / 
 function baseScene({ near = 220, far = 2600 } = {}) {
   const s = new THREE.Scene();
   s.fog = new THREE.Fog(FOG_COLOR, near, far);
-  s.environment = ENV; s.environmentIntensity = 0.9;
+  s.environment = ENV; s.environmentIntensity = 0.75;
   s.userData.sky = makeSkyMesh(); s.add(s.userData.sky);
   s.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4030, 0.35));
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
@@ -441,7 +454,7 @@ function aimSun(scene, focus) { const sun = scene.userData.sun; sun.position.cop
 const RIG = (() => {
   const O = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); if (parent) parent.add(o); return o; };
   const base = O(); base.rotation.order = 'YXZ';
-  const hip = O(base, 0, 0.92, 0), pelvis = O(hip, 0, -0.04, 0), spine = O(hip, 0, 0.02, 0);
+  const hip = O(base, 0, 0.92, 0), pelvis = O(hip, 0, -0.04, 0), spine = O(hip, 0, 0.02, 0), hem = O(hip, 0, -0.04, 0);
   const torso = O(spine, 0, 0.3, 0), obi = O(spine, 0, 0.05, 0), head = O(spine, 0, 0.72, 0.01);
   const arm = (sx) => {
     const sh = O(spine, sx * 0.22, 0.54, 0), sleeve = O(sh, 0, -0.15, 0), el = O(sh, 0, -0.29, 0), fore = O(el, 0, -0.13, 0), hand = O(el, 0, -0.29, 0);
@@ -449,7 +462,7 @@ const RIG = (() => {
     return { sh, sleeve, el, fore, hand, grip };
   };
   const leg = (sx) => { const th = O(hip, sx * 0.1, -0.06, 0), thigh = O(th, 0, -0.21, 0), kn = O(th, 0, -0.43, 0), shin = O(kn, 0, -0.2, 0), foot = O(kn, 0, -0.41, 0.06); return { th, thigh, kn, shin, foot }; };
-  return { base, hip, pelvis, spine, torso, obi, head, L: arm(1), R: arm(-1), LL: leg(1), LR: leg(-1) };
+  return { base, hip, pelvis, hem, spine, torso, obi, head, L: arm(1), R: arm(-1), LL: leg(1), LR: leg(-1) };
 })();
 // ---- human body parts, built procedurally; 'hi' for people near the camera, 'lo' for distant crowds
 function loft(rings, seg, { a0 = Math.PI, a1 = Math.PI * 3, ex = 2 } = {}) {
@@ -578,7 +591,7 @@ const PANTS = ['#1b2230', '#eeebe2', '#2a2a2a', '#36304a'];
 const CASUAL = ['#3c5a80', '#8a3a3a', '#d8d2c4', '#4f6a3a', '#6a5a8a', '#c09040', '#2f2f35', '#a07060', '#e6e3dc', '#55708a', '#8c6d55'];
 const PARTS = [
   ['coat', 'coat', 'cloth', (R) => R.torso], ['shirt', 'shirt', 'cloth', (R) => R.torso], ['collar', 'collar', 'cloth', (R) => R.torso],
-  ['obi', 'obi', 'cloth', (R) => R.obi], ['hem', 'hem', 'cloth', (R) => R.pelvis], ['pelvis', 'pelvis', 'cloth', (R) => R.pelvis],
+  ['obi', 'obi', 'cloth', (R) => R.obi], ['hem', 'hem', 'cloth', (R) => R.hem], ['pelvis', 'pelvis', 'cloth', (R) => R.pelvis],
   ['sleeve', 'sleeveL', 'cloth', (R) => R.L.sleeve], ['sleeve', 'sleeveR', 'cloth', (R) => R.R.sleeve],
   ['fore', 'foreL', 'skin', (R) => R.L.fore], ['fore', 'foreR', 'skin', (R) => R.R.fore],
   ['handL', 'handL', 'skin', (R) => R.L.hand], ['handR', 'handR', 'skin', (R) => R.R.hand],
@@ -640,17 +653,25 @@ function pose(p) {
     case 'cheer': { const s = Math.sin(ph); sLx = -2.55 + s * 0.35; sRx = -2.55 - s * 0.35; sLz = 0.35; sRz = -0.35; eL = -0.35 - s * 0.2; eR = -0.35 + s * 0.2; break; }
     case 'clap': { const s = Math.abs(Math.sin(ph * 1.5)); sLx = sRx = -1.1; sLz = 0.45 - s * 0.35; sRz = -0.45 + s * 0.35; eL = eR = -1.2; break; }
     case 'wave': { sRx = -2.75; sRz = -0.2 + Math.sin(ph * 1.6) * 0.45; eR = -0.25; sLz = 0.18; break; }
-    case 'sit': { hipY = 0.12; hLx = hRx = -1.25; hLz = 0.8; hRz = -0.8; kL = kR = 1.25; sLx = sRx = -0.55; sLz = 0.45; sRz = -0.45; eL = eR = -0.55; lean = 0.22; break; }
-    case 'sitwave': { hipY = 0.12; hLx = hRx = -1.25; hLz = 0.8; hRz = -0.8; kL = kR = 1.25; sLx = -0.55; sLz = 0.45; eL = -0.55; sRx = -2.75; sRz = -0.2 + Math.sin(ph * 2.2) * 0.5; eR = -0.3; lean = 0.02; break; }
-    case 'hold': { hipY = 0.12; hLx = hRx = -1.05; hLz = 0.65; hRz = -0.65; kL = kR = 1.45; sLx = sRx = -1.35; sLz = 0.32; sRz = -0.32; eL = eR = -1.05; lean = 0.55; break; }
+    case 'sit': { hipY = 0.18; sLx = sRx = -0.55; sLz = 0.45; sRz = -0.45; eL = eR = -0.55; lean = 0.22; break; }
+    case 'sitwave': { hipY = 0.18; sLx = -0.55; sLz = 0.45; eL = -0.55; sRx = -2.75; sRz = -0.2 + Math.sin(ph * 2.2) * 0.5; eR = -0.3; lean = 0.02; break; }
+    case 'hold': { hipY = 0.17; sLx = sRx = -1.35; sLz = 0.32; sRz = -0.32; eL = eR = -1.05; lean = 0.55; break; }
     case 'teeter': { // losing balance: legs clamp the log, arms windmill
-      hipY = 0.12; hLx = -1.25 + Math.sin(ph * 0.9) * 0.25; hRx = -1.25 - Math.sin(ph * 0.9) * 0.25; hLz = 0.85; hRz = -0.85; kL = kR = 1.2;
+      hipY = 0.18;
       sLz = 1.35 + Math.sin(ph) * 0.45; sRz = -1.35 + Math.sin(ph + 1.7) * 0.45; sLx = -0.4 + Math.sin(ph * 1.3) * 0.9; sRx = -0.4 + Math.sin(ph * 1.3 + 2.1) * 0.9; eL = eR = -0.25; lean = -0.12; break;
     }
     case 'swim': { lean = 1.35; sLx = -2.2 + Math.sin(ph) * 1.0; sRx = -2.2 - Math.sin(ph) * 1.0; eL = eR = -0.3; hLx = Math.sin(ph * 2) * 0.3; hRx = -hLx; break; }
     case 'fall': { sLx = -2.4; sRx = -2.0; sLz = 1.1; sRz = -1.1; eL = eR = -0.4; hLx = -0.8; kL = 1.0; hRx = 0.4; kR = 0.3; hLz = 0.3; hRz = -0.3; break; }
     default: break;
   }
+  const seated = p.pose === 'sit' || p.pose === 'sitwave' || p.pose === 'hold' || p.pose === 'teeter';
+  let kzL = 0, kzR = 0;
+  if (seated) { // straddle: thighs out and down the sides of the log, shins turned back in to grip it
+    const sq = p.pose === 'hold' ? 0.1 : p.pose === 'teeter' ? Math.sin(ph * 0.9) * 0.12 : 0;
+    hLx = -0.35 - sq; hRx = -0.35 + sq; hLz = 1.0 - Math.abs(sq) * 0.5; hRz = -hLz; kL = kR = 0.8; kzL = -0.55; kzR = 0.55;
+    R.hem.scale.set(1.12, 0.42, 1.06);
+  } else R.hem.scale.set(1, 1, 1);
+  R.LL.kn.rotation.z = kzL; R.LR.kn.rotation.z = kzR;
   R.hip.position.y = hipY;
   R.spine.rotation.x = lean + (p.lean || 0); R.spine.rotation.z = p.bend || 0;
   R.L.sh.rotation.set(sLx, 0, sLz); R.R.sh.rotation.set(sRx, 0, sRz); R.L.el.rotation.x = eL; R.R.el.rotation.x = eR;
@@ -787,7 +808,7 @@ function crowdAlong(ppl, list) {
   });
   for (let i = list.length; i < ppl.n; i++) ppl.ps[i].hidden = true;
 }
-const SAKURA_MAT = new THREE.MeshStandardMaterial({ color: 0xf8d6e0, roughness: 0.8, side: THREE.DoubleSide, map: FOL.leaf.map, normalMap: FOL.leaf.normalMap, alphaTest: 0.5, alphaToCoverage: true });
+const SAKURA_MAT = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide, map: FOL.blossom.map, normalMap: FOL.blossom.normalMap, alphaTest: 0.5, alphaToCoverage: true });
 function sakuraTree(scene, x, y, z, s = 1) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s);
   const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 3.2, 10), TREE_MAT.trunk); tr.position.y = 1.6; tr.castShadow = true; g.add(tr);
@@ -1088,12 +1109,8 @@ const Music = {
     const ac = Snd.ac, f0 = 174.6, d = Math.max(1.2, dur);
     const freq = (o, mul) => {
       const p = o.frequency;
-      p.setValueAtTime(f0 * mul * 0.9, t); p.exponentialRampToValueAtTime(f0 * mul, t + 0.25);
-      if (!short) {
-        p.setValueAtTime(f0 * mul, t + d * 0.45); p.exponentialRampToValueAtTime(f0 * mul * 2, t + d * 0.5);
-        p.setValueAtTime(f0 * mul * 2, t + d * 0.75); p.exponentialRampToValueAtTime(f0 * mul * 1.5, t + d * 0.82);
-      }
-      p.setValueAtTime(f0 * mul * (short ? 1 : 1.5), t + d * 0.9); p.exponentialRampToValueAtTime(f0 * mul * 0.8, t + d + 0.25);
+      p.setValueAtTime(f0 * mul * 0.86, t); p.exponentialRampToValueAtTime(f0 * mul, t + 0.2);
+      p.setValueAtTime(f0 * mul, t + Math.max(0.25, d - 0.3)); p.exponentialRampToValueAtTime(f0 * mul * 0.9, t + d + 0.25);
     };
     const o1 = ac.createOscillator(); o1.type = 'sawtooth'; freq(o1, 1);
     const o2 = ac.createOscillator(); o2.type = 'square'; freq(o2, 1.003);
@@ -1246,7 +1263,36 @@ class Rider {
 // ================================================================ stages
 const game = { shrine: 'kami', results: [], order: [], idx: 0 };
 const LYRICS = ['奥山の 大木 お願いだぁ〜', '氏子の皆様 お願いだぁ〜', '曳き出す御柱 お願いだぁ〜', '天下の大祭 お願いだぁ〜', '山の神様 お願いだぁ〜'];
-const CTL_COMMON = ['<kbd>←</kbd><kbd>→</kbd> / 画面の左右：体が傾いたら逆へ体重をかける（視界の傾き・腕のばたつき・画面の赤みが危険の合図）', '<kbd>スペース</kbd> 長押し / 画面中央を長押し：しがみつく。仲間が「来るぞ！」と叫んで柱に抱きついたら大揺れの合図（力を使い果たすと視界が狭まる）', '<b>技</b>：揺れの直前ギリギリに掴むほど高得点（神業 &gt; 見事 &gt; 耐えた）。神業・見事が続くと連続倍率（最大×3）', '<b>見栄</b>：掴んでいない間は御幣を振って得点。傾いているほど「大見栄」で高得点、連続倍率もかかる'];
+const CTL_SHORT = '<kbd>←</kbd><kbd>→</kbd> 体重をかけて立て直す　<kbd>スペース</kbd>長押し しがみつく（スマホは画面の左右・中央）';
+const HOWTO = `<h2>遊び方</h2>
+  <p>あなたは御柱にまたがる「乗り手」。曳かれ、滑り、川を渡り、建ち上がる御柱の上で、最後まで<b>振り落とされない</b>ことを目指します。</p>
+  <h3>操作</h3>
+  <table><tr><td>体重をかけて立て直す</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>画面の左右</td></tr>
+  <tr><td>しがみつく</td><td><kbd>スペース</kbd> 長押し</td><td>画面中央を長押し</td></tr>
+  <tr><td>音のオン・オフ</td><td><kbd>M</kbd></td><td>右上のボタン</td></tr></table>
+  <h3>体勢の見方</h3>
+  <p>ゲージはありません。体勢は画面で読み取ります。</p>
+  <ul><li><b>傾き</b>：乗り手の体と視界（地平線）が一緒に傾く。逆へ体重をかけて戻す</li>
+  <li><b>危ない</b>：腕をばたつかせ、画面の色が抜けて縁が赤く脈打つ。観衆が「オー…！」とどよめく</li>
+  <li><b>大揺れの前</b>：拍子木が鳴り、仲間が「来るぞ！」と叫んで柱に抱きつき、柱が震え出す</li>
+  <li><b>力の限界</b>：しがみつき続けると腕が震え、視界が暗く狭まる。離すと回復する</li></ul>
+  <h3>得点</h3>
+  <table><tr><td>進んだ距離</td><td>最大 500 点</td></tr>
+  <tr><td>技</td><td>揺れの直前ギリギリに掴むほど高得点。「神業」(0.4秒以内) 60点・「見事」(0.8秒以内) 30点・「耐えた」10点。揺れの強さに比例</td></tr>
+  <tr><td>連続倍率</td><td>神業・見事が続くと +0.25 倍ずつ（最大 ×3）。揺さぶられると途切れる。技と見栄にかかる</td></tr>
+  <tr><td>見栄</td><td>掴んでいない間は御幣を振って加点。傾いているほど速く貯まる「大見栄」</td></tr>
+  <tr><td>完走・無傷</td><td>落ちずに乗り切ると +100、一度も揺さぶられなければさらに +100</td></tr></table>
+  <h3>コツ</h3>
+  <ul><li>合図が出てもすぐには掴まず、揺れの直前に掴む。掴むたびに少し力を使うので連打は損</li>
+  <li>揺れが過ぎたらすぐ離して力を回復させる。木落しの滑走は揺れが続くので特に大事</li>
+  <li>余裕があれば少し傾けたまま御幣を振ると見栄が伸びる。ただし傾けすぎると落ちる</li></ul>
+  <h3>祭りの流れ</h3>
+  <table><tr><td>山出し</td><td>曳き綱に引かれて進む御柱で、段差や急な曳きに耐える</td></tr>
+  <tr><td>木落し</td><td>坂の上で待ち、押し出されたら一気に滑り落ちる（下社は急坂）</td></tr>
+  <tr><td>川越し</td><td>上社のみ。冷たい宮川へ突っ込み、岩を越えて対岸へ（水中は力が回復しにくい）</td></tr>
+  <tr><td>建御柱</td><td>先端に乗ったまま、ワイヤーで垂直まで建ち上がる</td></tr></table>
+  <p><b>上社</b>は4幕、めどでこにまたがって乗ります。<b>下社</b>は3幕、名物の急坂の木落しで先頭に乗ります。称号は1幕あたりの平均点で決まり、自己ベストは上社・下社ごとに記録されます。</p>
+  <div class="row"><button data-act="back">戻る</button></div>`;
 
 class Stage {
   constructor() { this.phase = 'intro'; this.t = 0; this.pt = 0; this.scene = null; this.fallData = []; this.done = false; }
@@ -1255,7 +1301,7 @@ class Stage {
     this.phase = 'intro'; this.t = 0; input.mode = 'A'; Music.set('intro'); Music.extraWind = 0;
     const d = this.info();
     showCard(`<h2>${d.no}　${d.title}<span class="kana">${d.kana}</span></h2>${d.desc.map((p) => `<p>${p}</p>`).join('')}
-      <div class="ctl">${CTL_COMMON.join('<br>')}${d.extra ? '<br>' + d.extra : ''}</div>
+      <div class="ctl">${CTL_SHORT}${d.extra ? '<br>' + d.extra : ''}</div>
       <div class="row"><button data-act="go">乗り込む</button></div>`, { go: () => this.begin() });
   }
   begin() { if (this.phase !== 'intro') return; hideCard(); this.phase = 'play'; this.pt = 0; Music.blast(1.9); Snd.warcry(1.7); Music.swell(0.8); Music.set(this.mood || 'yamadashi'); this.start(); }
@@ -1660,14 +1706,38 @@ class Kawagoshi extends Stage {
   build() {
     const S = this.scene = baseScene({});
     const prof = this.gy = (z) => (z < -1 ? 0 : z < 3 ? lerp(0, -1.8, smooth(-1, 3, z)) : z < 25 ? -1.8 + (fbm(z / 4, 3, 2) - 0.5) * 0.4 : z < 30 ? lerp(-1.8, 0, smooth(25, 30, z)) : 0);
-    const ground = this.groundF = (x, z) => prof(z) + smooth(45, 140, Math.abs(z - 14)) * ((fbm(x / 70, z / 70, 4) - 0.35) * 40 + (Math.abs(z - 14) - 45) * 0.1) + (z < -2 || z > 30 ? (fbm(x / 8, z / 8, 2) - 0.5) * 0.3 : 0);
+    const bank = (x, z) => (fbm(x / 11, z / 5 + 7, 3) - 0.5) * 0.9 * (Math.exp(-((z - 1.5) ** 2) / 6) + Math.exp(-((z - 27.5) ** 2) / 6)) * smooth(3, 8, Math.abs(x));
+    const ground = this.groundF = (x, z) => prof(z) + bank(x, z) + smooth(45, 140, Math.abs(z - 14)) * ((fbm(x / 70, z / 70, 4) - 0.35) * 40 + (Math.abs(z - 14) - 45) * 0.1) + (z < -2 || z > 30 ? (fbm(x / 8, z / 8, 2) - 0.5) * 0.3 : 0);
     this.wy = -0.45;
     terrainMesh(S, -520, 520, -420, 460, 160, 300, ground, stdMat(TEX.grass, 160, 140));
     stripMesh(S, 1040, -2.5, 31.5, 70, (x, z) => ground(x, z) - 0.03, stdMat(TEX.gravel, 200, 8));
     grassField(S, ground, -60, 60, -30, 60, 13000, (x, z) => z < -3 || z > 32.5);
     const wn = rep(TEX.waterN, 60, 4); this.wn = wn.normalMap;
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(1040, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3d6f78, roughness: 0.08, metalness: 0.1, normalMap: wn.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), transparent: true, opacity: 0.86 }));
+    const wmat = new THREE.MeshPhysicalMaterial({ color: 0x1f454b, roughness: 0.04, metalness: 0, normalMap: wn.normalMap, normalScale: new THREE.Vector2(0.4, 0.4), transparent: true, opacity: 0.84, envMapIntensity: 1.3 });
+    const wt = this.wTime = { value: 0 };
+    wmat.onBeforeCompile = (sh) => { // two ripple layers at different scales and speeds, so the pattern never visibly repeats
+      sh.uniforms.wTime = wt;
+      sh.fragmentShader = 'uniform float wTime;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', `
+        vec3 n1 = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+        vec3 n2 = texture2D(normalMap, vNormalMapUv * 0.31 + vec2(wTime * 0.011, -wTime * 0.017)).xyz * 2.0 - 1.0;
+        vec3 n3 = texture2D(normalMap, vNormalMapUv * 2.3 + vec2(-wTime * 0.06, wTime * 0.023)).xyz * 2.0 - 1.0;
+        vec3 mapN = normalize(vec3(n1.xy + n2.xy * 1.2 + n3.xy * 0.5, n1.z));
+        mapN.xy *= normalScale;
+        normal = normalize(tbn * mapN);`);
+    };
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(1040, 30).rotateX(-Math.PI / 2), wmat);
     water.position.set(0, this.wy, 14); S.add(water);
+    { // river stones: on the banks and breaking the surface mid-stream
+      const rg = new THREE.IcosahedronGeometry(1, 2), pa = rg.attributes.position;
+      for (let k = 0; k < pa.count; k++) { const x = pa.getX(k), y = pa.getY(k), z = pa.getZ(k), f = 0.8 + vnoise(x * 1.7 + 3, z * 1.7 + y * 2) * 0.45; pa.setXYZ(k, x * f, y * f * 0.6, z * f); }
+      rg.computeVertexNormals();
+      const list = [];
+      for (let i = 0; i < 260; i++) { const x = rand(-110, 110), z = Math.random() < 0.5 ? rand(-1.5, 3.5) : rand(25, 30); if (Math.abs(x) > 5) list.push([x, ground(x, z), z, rand(0.25, 1.1)]); }
+      for (let i = 0; i < 50; i++) { const x = rand(-90, 90), z = rand(5, 23); if (Math.abs(x) > 6) list.push([x, this.wy - 0.15, z, rand(0.35, 0.9)]); }
+      const im = new THREE.InstancedMesh(rg, stdMat(TEX.gravel, 0.6, 0.6, { color: 0x9a948a, roughness: 0.85 }), list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+      list.forEach(([x, y, z, sc], i) => { q.setFromEuler(new THREE.Euler(rand(-0.2, 0.2), rand(0, 6.28), rand(-0.2, 0.2))); m4.compose(V(x, y - sc * 0.15, z), q, V(sc * rand(0.9, 1.5), sc, sc)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHSL(0.08, 0.06, rand(0.35, 0.6))); });
+      im.castShadow = im.receiveShadow = true; S.add(im);
+    }
     farRidge(S, 0, 50);
     const fir = [], broad = [];
     for (let i = 0; i < 2400; i++) { const x = rand(-500, 500), z = Math.random() < 0.5 ? rand(-400, -16) : rand(46, 450); if (Math.abs(x) > 14 || Math.abs(z - 14) > 60) (Math.random() < 0.75 ? fir : broad).push([x, ground(x, z), z, rand(1.2, 2.3)]); }
@@ -1730,7 +1800,7 @@ class Kawagoshi extends Stage {
     if (play && !this.done && !R.fallen && this.z >= this.goal) { this.done = true; Snd.cheer(1.5); Snd.rappa(); popText('渡りきった！', '#ffd34d', 50); this.finish(); }
     if (w > 0.05) for (let i = 0; i < 4; i++) this.fx.spawn(this.x + rand(-1.2, 1.2), this.wy + 0.1, this.z + rand(-7, 8), rand(-0.5, 2), rand(0.6, 1.8), rand(-0.5, 0.5), 0.9, '#ffffff', 6, 0.5);
     this.fx.update(dt);
-    this.wn.offset.x -= dt * 0.05; this.wn.offset.y += dt * 0.01;
+    this.wn.offset.x -= dt * 0.05; this.wn.offset.y += dt * 0.01; this.wTime.value += dt;
     this.riders.update();
     this.swim.ps.forEach((p, i) => { const [ox, oz] = this.swimOff[i], wz = this.z + oz; p.hidden = !(wz > 2.5 && wz < 25.5); p.x = this.x + ox; p.z = wz; p.y = this.wy - 1.2; p.ph += dt * 5; });
     this.swim.update();
@@ -1869,7 +1939,7 @@ class Tatemashira extends Stage {
     this.ropes[2].set([V(0, 0.9, -24), V(-0.5, 1, -26), V(-1.2, 1, -28), V(-1.2, 1, -52)]);
     if (this.th >= 90 && this.doneT < 5) for (let i = 0; i < 5; i++) this.fx.spawn(rand(-8, 8), rand(17, 23), rand(-8, 8), rand(-1, 1), rand(-1, 1), rand(-1, 1), 4, new THREE.Color().setHSL(Math.random(), 0.75, 0.65), 1.1, 1.2);
     this.fx.update(dt);
-    if (this.phase === 'intro') { const an = this.t * 0.12; this.cam(V(-6 + Math.cos(an) * 34, 12, 4 + Math.sin(an) * 34), V(-4, 5, 4), 2, dt); }
+    if (this.phase === 'intro') { const an = this.t * 0.12; this.cam(V(-10 + Math.cos(an) * 24, 13, 4 + Math.sin(an) * 24), V(-4, 6, 4), 2, dt); }
     else if (R.fallen && this.fallBody) { const fp = this.fallBody.p; this.cam(V(fp.x + 7, fp.y + 5, fp.z - 6), V(fp.x, fp.y, fp.z), 3, dt); }
     else {
       const pw = this.playerWorld(), sh = R.shake;
@@ -1916,17 +1986,16 @@ function showTitle() {
   Music.set('title');
   const render = () => {
     const k = game.shrine === 'kami';
+    const best = getBest();
     showCard(`<h1>御柱祭</h1><div class="sub">— 諏訪大社　式年造営御柱大祭 —</div>
-      <p>寅と申の年、数えで七年目ごとに行われる諏訪大社の大祭。あなたは御柱にまたがる「乗り手」。山出しから建御柱まで、振り落とされずに乗り切れ！</p>
+      <p style="text-align:center">御柱にまたがり、振り落とされずに祭りを乗り切れ！</p>
       <div class="shrines">
-        <button data-act="kami" class="${k ? 'sel' : 'alt'}"><b>上社</b>（本宮・前宮）<br>山出し → 木落し → 川越し → 建御柱<br><small>めどでこにまたがって乗る</small></button>
-        <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>下社</b>（春宮・秋宮）<br>山出し → 木落し → 建御柱<br><small>名物・急坂の木落しで先頭に乗る</small></button>
+        <button data-act="kami" class="${k ? 'sel' : 'alt'}"><b>上社</b>　全4幕</button>
+        <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>下社</b>　全3幕</button>
       </div>
-      <div class="ctl">${CTL_COMMON.join('<br>')}</div>
-      ${getBest() ? `<p style="text-align:center">${k ? '上社' : '下社'}の自己ベスト：<b>${getBest()} 点</b></p>` : ''}
-      <div class="row"><button data-act="go">祭りをはじめる</button></div>
-      <div class="note"><kbd>M</kbd> で音のオン・オフ</div>`,
-    { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, go: () => { hideCard(); startGame(); } });
+      ${best ? `<p class="note">自己ベスト ${best} 点</p>` : ''}
+      <div class="row"><button data-act="go">祭りをはじめる</button><button class="alt" data-act="howto">遊び方</button></div>`,
+    { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, go: () => { hideCard(); startGame(); }, howto: () => showCard(HOWTO, { back: render, go: render }) });
   };
   render();
 }
