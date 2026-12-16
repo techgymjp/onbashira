@@ -1261,7 +1261,8 @@ function btn(x, y, w, h, label, on, hl, size = 34) {
 
 // ================================================================ the rider (player) model
 // difficulty: later acts shake harder (k = base + step * act progress 0..1); a tired grip lets more of a jolt through
-const HARD = { base: 1.0, step: 0.0, leak: 0.0 };
+// 難しさ：後の幕ほど揺れが強い（base + step × 幕の進み具合）。mul は幕ごとの元々の難しさの差をならす補正、slide は木落しの滑走中の揺れ
+const HARD = { base: 0.8, step: 0.5, leak: 0.0, slide: 0.75, mul: { Kiotoshi: 0.92, Kawagoshi: 0.7, Tatemashira: 1.35 } };
 function actLevel() { const n = game.order.length; return n > 1 ? clamp(game.idx / (n - 1), 0, 1) : 0; }
 class Rider {
   constructor() {
@@ -1417,7 +1418,7 @@ class Stage {
   riderTick(dt, env) {
     const R = this.R, play = this.phase === 'play', active = play && !this.done;
     if (play) input.mode = 'LRA';
-    const k = HARD.base + HARD.step * actLevel(); R.hard = k;
+    const k = (HARD.base + HARD.step * actLevel()) * (HARD.mul[this.constructor.name] ?? 1); R.hard = k;
     env = { ...env, instab: (env.instab ?? 1.2) * k, noise: (env.noise ?? 0.3) * k };
     if (!R.fallen) { R.update(dt, this.pt, active, env); if (R.fallen) this.playerFall(); }
     const p = this.rp.ps[this.ri];
@@ -1692,7 +1693,7 @@ class Kiotoshi extends Stage {
   }
   scheduleSlide() {
     const acc = this.a > 30 * DEG ? 4.6 : 3.7, dur = Math.sqrt(2 * this.L / acc);
-    for (let t = 0.7; t < dur - 0.7; t += rand(0.6, 1.0)) this.R.schedule(this.slideStart + t, rand(1.3, 2.1), pick(['段差', 'うねり', '大揺れ', '跳ねた']));
+    for (let t = 0.7; t < dur - 0.7; t += rand(0.6, 1.0)) this.R.schedule(this.slideStart + t, rand(1.3, 2.1) * HARD.slide, pick(['段差', 'うねり', '大揺れ', '跳ねた']));
   }
   tick(dt) {
     const play = this.phase === 'play', R = this.R;
@@ -1833,7 +1834,7 @@ class Kawagoshi extends Stage {
       const front = this.z + len / 2, back = this.z - len / 2;
       if (!this.enterSched && front > -2 && this.vz > 0.2) { const tt = (2 - front) / this.vz; if (tt < 1.2) { this.enterSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.9, '入水！'); Snd.warcry(Math.max(0, tt - 0.4), 1.1); } }
       if (!this.exitSched && front > 21 && this.vz > 0.2) { const tt = (25 - front) / this.vz; if (tt < 1.2) { this.exitSched = true; R.schedule(this.pt + Math.max(0.3, tt), 1.8, '岸に乗り上げる'); } }
-      if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.1, 1.9); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
+      if (w > 0.3 && back < 22) { this.rockT -= dt; if (this.rockT <= 0) { this.rockT = rand(1.5, 2.3); R.schedule(this.pt + 1.2, rand(1.3, 1.9), pick(['川底の石', '流れが強い', '大波'])); } }
       if (w > 0.3) { this.coldT -= dt; if (this.coldT <= 0) { this.coldT = rand(2.5, 4); R.stam = Math.max(0, R.stam - 0.12); popText(t('cold'), '#bfe6ff', 30, 0.55); Snd.splash(); const p = this.playerWorld(); for (let i = 0; i < 30; i++) this.fx.spawn(p.x + rand(-1, 1), p.y - 0.8, p.z + rand(-1, 1), rand(-2, 2), rand(2, 5), rand(-2, 2), 1.1, '#eaf7ff', 9.8, 0.4); } }
     }
     this.vz *= Math.exp(-(0.9 + w * 0.4) * dt);
