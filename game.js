@@ -2167,9 +2167,9 @@ function showTitle() {
         <button data-act="shimo" class="${!k ? 'sel' : 'alt'}"><b>${t('shimo')}</b><span class="acts">${t('acts', { n: 3 })}</span></button>
       </div>
       ${best ? `<p class="note">${t('best', { n: best })}</p>` : ''}
-      <div class="row foot"><button data-act="go"${Baked.ready ? '' : ' disabled'}>${Baked.ready ? t('start') : soundLabel()}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
+      <div class="foot"><div class="row"><button data-act="go"${Baked.ready ? '' : ' disabled'}>${Baked.ready ? t('start') : soundLabel()}</button><button class="alt" data-act="howto">${t('howto')}</button></div>
       <div class="lang"><label>🌐 <select aria-label="${t('language')}">${LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
-      <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div>`,
+      <div class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span>` : ''}<a href="${LANG === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/'}" target="_blank" rel="noopener">${t('privacy')}</a>${Ads.privacyOptionsRequired ? `<a href="#" data-act="adprivacy">${t('ad_settings')}</a>` : ''}</div></div>`,
     { kami: () => { game.shrine = 'kami'; render(); }, shimo: () => { game.shrine = 'shimo'; render(); }, left: () => { game.shrine = 'kami'; render(); }, right: () => { game.shrine = 'shimo'; render(); }, banner: true, go: once(async () => { await Ads.showInterstitial(); hideCard(); startGame(); }),
       howto: () => { game.screen = 'howto'; const back = once(async () => { await Ads.showInterstitial(); render(); }); showCard(HOWTO(), { banner: true, back, go: back }); },
       adprivacy: () => Ads.showPrivacyOptions() });
