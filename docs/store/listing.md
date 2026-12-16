@@ -2,15 +2,17 @@
 
 Play Console の「ストアの掲載情報」に貼り付けて使います。既定の言語を日本語にし、「翻訳を管理」から英語（en-US）を追加してください。
 
-## 画像（`images/`、20 言語）
+## 画像（`play/`、20 言語・22 掲載）
 
 | 用途 | ファイル | サイズ |
 | --- | --- | --- |
-| アプリのアイコン（全言語共通） | `images/icon-512.png` | 512 × 512 |
-| フィーチャー グラフィック | `images/<言語>/feature-graphic.jpg` | 1024 × 500 |
-| スマートフォンのスクリーンショット | `images/<言語>/1-title.jpg` 〜 `4-kawagoshi.jpg`（タイトル・山出し・木落し・川越し） | 1920 × 1080 |
+| アプリのアイコン（全言語共通） | `play/icon-512.png` | 512 × 512 |
+| フィーチャー グラフィック | `play/<言語コード>/feature-graphic.png` | 1024 × 500 |
+| スマートフォンのスクリーンショット | `play/<言語コード>/screenshots/1-title.jpg` 〜 `4-kawagoshi.jpg`（タイトル・山出し・木落し・川越し） | 1920 × 1080 |
 
-`<言語>` は ja / en / es / pt / de / fr / it / ko / zh-TW / id / ru / vi / tr / th / ar / hi / bn / ur / sw / ta。ゲーム画面はそれぞれの言語で表示したもの、フィーチャー グラフィックはその言語のゲーム名と一言を入れたもの。Play Console では、各言語の掲載情報にその言語の画像を入れてください。
+`<言語コード>` は Play Console の言語コード（ja-JP / en-US / es-419 / es-ES / pt-BR / pt-PT / de-DE / fr-FR / it-IT / ko-KR / zh-TW / id / ru-RU / vi / tr-TR / th / ar / hi-IN / bn-BD / ur / sw / ta-IN）。ゲーム画面はそれぞれの言語で表示したもの、フィーチャー グラフィックはその言語のゲーム名と一言を入れたもの。
+
+掲載文は `listings/listings.json` にまとめてあり（この文書と `listings/<言語>.md` から作ったもの）、画像とあわせて techgymjp/play-publisher の「Upload store listing」で Google Play に登録します。
 
 ## アプリ名の考え方（ASO）
 
