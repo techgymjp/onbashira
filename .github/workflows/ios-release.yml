@@ -103,7 +103,9 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          export PROFILE_NAME="$(python3 scripts/ios_profile.py)"
+          # export と同じ行にすると失敗が隠れるので、代入してから export する
+          PROFILE_NAME="$(python3 scripts/ios_profile.py)"
+          export PROFILE_NAME
           echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
           # アプリ本体の Release だけを手動署名 (配布用の証明書とプロファイル) にする
           python3 - <<'PY'
@@ -123,6 +125,7 @@ jobs:
         if: env.HAS_ASC == 'true'
         working-directory: ios/App
         run: |
+          set -o pipefail  # | tail で xcodebuild の失敗が隠れないようにする
           xcodebuild -project App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             CURRENT_PROJECT_VERSION="$VERSION_CODE" MARKETING_VERSION="$VERSION_NAME" \
