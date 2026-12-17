@@ -26,7 +26,7 @@ const Ads = (() => {
       },
       // iOS 用の本番の広告ユニット（AdMob で iOS アプリとして作ったもの。Info.plist の GADApplicationIdentifier と組で入れる）
       production: {
-        interstitial: '',
+        interstitial: 'ca-app-pub-6411535997477460/3679017712',
         rewarded: 'ca-app-pub-6411535997477460/2016571353',
         banner: 'ca-app-pub-6411535997477460/7378735366',
       },
