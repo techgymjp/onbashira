@@ -1,4 +1,6 @@
-# App Store 掲載情報（日本語・英語）
+# App Store 掲載情報
+
+**API で登録する文章は `metadata/<言語>/*.txt`（16 言語・18 掲載）です。** GitHub の「Actions」→「iOS store listing」で App Store Connect に登録します（`scripts/ios_store.py`）。この文書は日本語・英語の文章を一覧で見るためのものです。
 
 App Store Connect のバージョンのページ（と「App 情報」）に貼る文章です。概要は Google Play の詳しい説明（`../listings/listings.json`）と同じです。
 他のストア（Google Play など）の名前やリンクは入れていません（App Store の審査ガイドライン 2.3.10）。

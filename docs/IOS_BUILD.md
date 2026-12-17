@@ -102,9 +102,9 @@ npm run ios:open
 
 | 項目 | 入力内容 |
 | --- | --- |
-| スクリーンショット | 「Dynamic Island 搭載 iPhone（中型ディスプレイ）」の欄に、`docs/store/ios/6.3inch/` の 2622 × 1206（横向き）を入れる。日本語版（`ja-`）と英語版（`en-`）各 4 枚（タイトル・山出し・木落し・川越し）。英語版は、言語に「英語」を追加してからその言語のページに入れる |
+| スクリーンショット | 「Dynamic Island 搭載 iPhone（中型ディスプレイ）」の欄に、`docs/store/ios/6.3inch/` の 2622 × 1206（横向き）。各言語 4 枚（タイトル・山出し・木落し・川越し）。下の「iOS store listing」で全言語分を入れられる |
 | ヘッダ・検索結果 | 「ヘッダと検索結果」タブに `docs/store/ios/appstore-header-3840x1646.png`（木落し）と `appstore-search-3840x2560.png`（山出し）。文字は入れていない（App Store がアプリ名を重ねる）。ヘッダを入れたら検索結果も必ず入れる |
-| 名前・サブタイトル・プロモーション用テキスト・概要・キーワード | `docs/store/ios/listing.md`（日本語・英語）。Google Play など他のストアの名前は書かない |
+| 名前・サブタイトル・プロモーション用テキスト・概要・キーワード | `docs/store/ios/metadata/`（16 言語）。下の「iOS store listing」で登録できる。Google Play など他のストアの名前は書かない |
 | サポート URL | https://techgym.jp/ |
 | プライバシーポリシー URL（App 情報） | https://techgym.jp/privacy-policy/ |
 | カテゴリ（App 情報） | ゲーム（サブカテゴリ：アクション、カジュアル など） |
@@ -122,6 +122,16 @@ Google の「Apple の App Store のデータ開示要件への準備」（AdMob
 - 目的：サードパーティ広告、アナリティクス
 - ユーザーに関連付け：しない
 - トラッキングに使用：デバイス ID と広告データは「する」
+
+### 掲載文・スクリーンショット・審査へのメモを API で登録する
+
+上の表のうち、名前・サブタイトル・プロモーション用テキスト・概要・キーワード・サポート URL・プライバシーポリシー URL・著作権・スクリーンショット・審査へのメモは、GitHub の「Actions」→「**iOS store listing**」→「Run workflow」でまとめて登録できます（`scripts/ios_store.py`。techgymjp/bonsai と同じ仕組み。7 章の API キーの Secrets を使う）。審査への提出はしません。
+
+- 文章：`docs/store/ios/metadata/<言語>/`（`name` `subtitle` `promotional_text` `keywords` `description`。`screenshots.txt` はその言語に使う画像の接頭辞）
+- 言語：ja・en-US・es-ES・es-MX・pt-BR・pt-PT・de-DE・fr-FR・it・ko・zh-Hant・id・ru・vi・tr・th・ar-SA・hi（16 言語・18 掲載）。**ベンガル語・ウルドゥー語・スワヒリ語・タミル語は App Store の掲載言語にない**ので、その国でも英語などの掲載が表示されます（ゲーム自体は 20 言語で遊べる）
+- スクリーンショット：`docs/store/ios/6.3inch/<言語>-*.jpg`（それぞれの言語で表示したゲーム画面）
+- ヘッダ・検索結果の画像、年齢制限、App のプライバシー、カテゴリ、価格、ビルドの選択は API では入れないので、画面で入れる
+- 審査の連絡先（氏名・メール・電話）は入れません。まだ入れていないとメモを書き込めないことがあるので、そのときは連絡先を入れてからもう一度動かします
 
 ### 審査へのメモ
 
