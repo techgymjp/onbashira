@@ -1,0 +1,4 @@
+/* ホーム画面に出るアプリ名 */
+"CFBundleDisplayName" = "ওনবাশিরা 3D";
+/* App Tracking Transparency の確認画面に表示する説明 */
+"NSUserTrackingUsageDescription" = "এই শনাক্তকারী আপনাকে আরও প্রাসঙ্গিক বিজ্ঞাপন দেখাতে ব্যবহৃত হয়। বিজ্ঞাপনের কারণে গেমটি বিনামূল্যে খেলা যায়।";

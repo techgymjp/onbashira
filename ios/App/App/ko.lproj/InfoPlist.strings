@@ -1,0 +1,4 @@
+/* ホーム画面に出るアプリ名 */
+"CFBundleDisplayName" = "온바시라 3D";
+/* App Tracking Transparency の確認画面に表示する説明 */
+"NSUserTrackingUsageDescription" = "더 관련성 높은 광고를 보여 드리는 데 사용됩니다. 이 게임은 광고 덕분에 무료로 즐길 수 있습니다.";

@@ -2154,9 +2154,10 @@ Baked.onProgress = () => {
   const b = game.screen === 'title' && card.querySelector('button[data-act=go]'); if (!b) return;
   if (Baked.ready) { b.disabled = false; b.textContent = t('start'); } else b.textContent = soundLabel();
 };
-// link to the Android app on Google Play (web version only)
-const PLAY_URL = 'https://play.google.com/store/apps/details?id=jp.techgym.onbashira';
-const playLink = () => (NATIVE ? '' : `<div class="gplay"><a href="${PLAY_URL}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5v19l17-9.5z" fill="#34a853"/><path d="M4 2.5l10.2 9.5L4 21.5z" fill="#4285f4"/><path d="M14.2 12L21 12.5 4 21.5z" fill="#ea4335"/><path d="M14.2 12L4 2.5 21 12.5z" fill="#fbbc04"/></svg><span>${t('get_play')}</span></a></div>`);
+// link to the Android app on Google Play: web version only. The app build drops the two @web-only lines, so the app has no link to another store at all
+let playLink = () => '';
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=jp.techgym.onbashira'; // @web-only
+playLink = () => (NATIVE ? '' : `<div class="gplay"><a href="${PLAY_URL}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5v19l17-9.5z" fill="#34a853"/><path d="M4 2.5l10.2 9.5L4 21.5z" fill="#4285f4"/><path d="M14.2 12L21 12.5 4 21.5z" fill="#ea4335"/><path d="M14.2 12L4 2.5 21 12.5z" fill="#fbbc04"/></svg><span>${t('get_play')}</span></a></div>`); // @web-only
 const keepLink = (root) => root.querySelectorAll('a[target]').forEach((a) => a.addEventListener('click', (e) => e.stopPropagation()));
 function showTitle() {
   if (!(cur instanceof TitleStage)) setStage(new TitleStage());

@@ -1,0 +1,4 @@
+/* ホーム画面に出るアプリ名 */
+"CFBundleDisplayName" = "御柱祭 3D";
+/* App Tracking Transparency の確認画面に表示する説明 */
+"NSUserTrackingUsageDescription" = "此識別碼用於為你顯示更相關的廣告。本遊戲因廣告收入而可免費遊玩。";

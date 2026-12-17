@@ -1,0 +1,28 @@
+1. Purpose and audience: Onbashira 3D is a free 3D balance game for a general audience. The player rides a giant log through the scenes of Onbashira, a traditional festival in Suwa, Japan, and must not be thrown off.
+
+2. How to use: No login or account. On the title screen choose a course (Kamisha: 4 acts, Shimosha: 3 acts) and tap "Start the festival". Lean with the left/right buttons and press "Hold on" when the log shakes. 20 languages; it follows the device language and can be changed on the title screen.
+
+3. External services: Google AdMob (banner, interstitial and rewarded ads) with Google's consent form (UMP) and App Tracking Transparency, and the iOS share sheet. The "Post on 𝕏" button and the privacy policy link open in the browser. No other services or in-app purchases.
+
+4. Regional differences: None, except that the ad consent form appears only where required (e.g. EEA/UK).
+
+5. Regulated content / third-party material: Not a regulated industry. All 3D models are built in code and all music and sounds are synthesized in real time; the only third-party component is three.js (MIT License). The game is a stylized, fictional take on a public festival and is not affiliated with any shrine. Riders can fall off the log, but no injury or blood is shown.
+
+6. Originality (Guideline 4.3): Onbashira 3D is not spam, a re-skin or a repackaged template.
+- We designed and programmed it ourselves for this app. It does not copy any other app and was not made from a template, an app generator or purchased code. Its 3D scenes, characters, music and sounds are not used in our other apps.
+- Each of our games has its own game system that we design and program separately for that title; we never make one app by swapping the images or text of another, even when two of our games share a genre.
+- Only Onbashira 3D has: balance with no gauge, read from the rider's lean, the creak of the log and the crowd's reactions; "Hold on" timing judged as Superb/Divine with combos; four acts with their own physics (Yamadashi: pulling teams and kiyari call-and-response chants; Kiotoshi: the steep slope slide; Kawagoshi: river waves and rocks; Tatemashira: riding the pillar as it is raised upright); crowds of hundreds of generated spectators; synthesized taiko, conch and chant music.
+- Shared parts are only standard infrastructure used by many unrelated apps (Capacitor app shell, Google Mobile Ads SDK, build scripts).
+- One app, one Bundle ID: no other versions (free/paid, regional or re-skinned) and no other accounts.
+- If one of our apps seems too similar, please tell us which one. We can provide gameplay videos or source code.
+
+7. App functionality (Guideline 4.2): Not a website wrapper. All content is bundled and playable offline (only ads and sharing need a connection). Uses native iOS features (share sheet, App Tracking Transparency).
+
+8. Conditional features (Guideline 5.6): No hidden, dormant or remotely enabled features; the app behaves the same during review and downloads no code. Parts that appear only in some situations:
+- "Thrown off!" screen: when the player falls during an act, up to 3 times per festival. "Watch ad & retry" replays the act from its start; "Give up" (or 7 seconds) goes to the act's result. If no ad can be loaded, the game goes to the result.
+- "Preparing sound… N%" on the start button: for a few seconds after launch while the sounds are generated.
+- Interstitial ad: when moving between screens (start, between acts, results, pause, how to play), only if one has finished loading.
+- Banner ad: on menu screens only (title, how to play, results, pause), never while riding.
+- "Ad settings" link: only where Google's consent form is required (e.g. EEA/UK).
+- Switching apps pauses the game. With a hardware keyboard, arrow keys lean, Space holds on, P/Esc pause.
+The app contains no debug menu, no test switches and no links to other app stores (they are removed from the app build).

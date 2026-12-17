@@ -1,0 +1,4 @@
+/* ホーム画面に出るアプリ名 */
+"CFBundleDisplayName" = "اونباشیرا 3D";
+/* App Tracking Transparency の確認画面に表示する説明 */
+"NSUserTrackingUsageDescription" = "یہ شناخت کنندہ آپ کو زیادہ متعلقہ اشتہارات دکھانے کے لیے استعمال ہوتا ہے۔ اشتہارات کی بدولت یہ گیم مفت ہے۔";

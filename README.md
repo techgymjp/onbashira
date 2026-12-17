@@ -93,6 +93,20 @@ npm ci
 npm run android:sync   # www/ を作ってアプリに取り込む（テスト広告）
 ```
 
+## iOS アプリ
+
+Android と同じ Capacitor のプロジェクトに `ios/` を足したもの（Bundle ID `jp.techgym.onbashira`、iPhone 専用・横画面、20 言語）。Mac でのビルドと App Store への提出の手順は [docs/IOS_BUILD.md](docs/IOS_BUILD.md)。
+
+- App Store 用の画像・掲載文・審査へのメモ：`docs/store/ios/`（スクリーンショット 2622×1206 日英各 4 枚、ヘッダ 3840×1646、検索結果 3840×2560）
+- AdMob の iOS 用アプリ ID は `ios/App/App/Info.plist` の `GADApplicationIdentifier`、広告ユニット ID は `ads.js` の `UNITS.ios.production`
+- アプリ用のビルド（`npm run build:app`）は、Web 版だけの要素（Google Play へのリンク、開発・テスト用の仕組み）をファイルから取り除きます（App Store の Guideline 5.6 対策）
+
+```bash
+npm run ios:sync      # テスト広告で iOS のプロジェクトに取り込む
+npm run ios:release   # App Store 用（本番広告）
+npm run ios:open      # Xcode で開く
+```
+
 ## ローカルで動かす
 
 ES Modules を使うため、ファイルを直接開くのではなくローカルサーバー経由で開いてください。
@@ -107,7 +121,7 @@ python3 -m http.server 8000
 
 - `index.html` / `style.css` — ページとUI
 - `ads.js` — AdMob 広告（アプリのときだけ動く）
-- `android/` `capacitor.config.json` `package.json` `scripts/build-web.js` — Android アプリ
+- `android/` `ios/` `capacitor.config.json` `package.json` `scripts/build-web.js` — Android / iOS アプリ
 - `i18n.js` — 多言語対応（日本語の原文と言語の判定・切り替え）
 - `lang/*.json` — 各言語の翻訳
 - `game.js` — ゲーム本体（空・地形・森・群衆・御柱・各幕のロジック・BGM と効果音）
