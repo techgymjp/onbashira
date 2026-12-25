@@ -2129,7 +2129,7 @@ function showFinal() {
   cur.phase = 'final';
 }
 // ---- sharing the result
-const shareUrl = () => 'https://techgym.jp/column/claude-code-game-onbashira/';
+const shareUrl = () => 'https://techgymjp.github.io/onbashira/'; // the web version of the game (GitHub Pages)
 function shareText(total, rank) {
   const where = t(game.shrine), all = game.results.every((r) => r.ok);
   const retry = game.retries ? ` ${t('retries_tag', { n: game.retries })}` : '';

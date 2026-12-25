@@ -100,7 +100,7 @@ export const JA = {
   share: '結果をシェア', post_x: '𝕏 でポスト', again: 'もう一度', to_title: 'タイトルへ', copied: 'コピーしました',
   share_text: '御柱祭3Dで{where}の御柱に乗り、{all}{n}点！称号「{r}」を授かった',
   share_all: '最後まで振り落とされずに',
-  share_tags: '#御柱祭 #御柱祭3D',
+  share_tags: '#御柱祭 #御柱祭3D #techgym',
 
   // app (pause, rewarded retry, legal)
   pause_h: '一時停止', resume: '再開',
